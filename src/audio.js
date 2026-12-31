@@ -206,8 +206,18 @@ class SoundEngine {
     this.playTone({ freq: 1175, endFreq: 2350, duration: 0.24, type: 'sine', gain: 0.13, delay: 0.04 });
   }
 
-  playHit(kill = false) {
-    this.playTone({ freq: kill ? 620 : 320, endFreq: kill ? 960 : 180, duration: 0.07, type: 'triangle', gain: 0.1 });
+  playHit(kill = false, heavy = false) {
+    // Meaty physical impact: sub-bass body thud + crisp percussive crack + tonal bite!
+    this.playTone({ freq: heavy ? 135 : 175, endFreq: 42, duration: heavy ? 0.14 : 0.085, type: 'sine', gain: heavy ? 0.28 : 0.2 });
+    this.playNoise({ duration: heavy ? 0.1 : 0.06, gain: heavy ? 0.2 : 0.14, filterFreq: kill ? 2600 : 1500 });
+    this.playTone({ freq: kill ? 680 : 360, endFreq: kill ? 1080 : 160, duration: 0.065, type: 'triangle', gain: kill ? 0.13 : 0.09 });
+  }
+
+  playBossHit(heavy = false) {
+    // Deep weighty boss-body impact crunch!
+    this.playTone({ freq: heavy ? 108 : 138, endFreq: 32, duration: heavy ? 0.22 : 0.15, type: 'sine', gain: heavy ? 0.34 : 0.26 });
+    this.playTone({ freq: heavy ? 280 : 340, endFreq: 85, duration: 0.12, type: 'sawtooth', gain: 0.14 });
+    this.playNoise({ duration: heavy ? 0.15 : 0.1, gain: heavy ? 0.26 : 0.2, filterFreq: 1800 });
   }
 
   playArmorBreak() {

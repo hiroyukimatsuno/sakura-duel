@@ -846,13 +846,41 @@ export class CrimsonCrestGame {
 
     if (this.boss && this.boss.hp > 0) {
       const bDist = this.boss.pos.distanceTo(center);
-      if (bDist <= radius + 2.3) {
+      if (bDist <= radius + 2.4) {
         hitCount++;
-        this._damageBoss(Math.round(dmg * 0.45));
+        const bossDmg = Math.max(12, Math.round(dmg * 0.55));
+        this._damageBoss(bossDmg, center, canBreakArmor || dmg >= 55);
       }
     }
 
+    if (hitCount > 0) {
+      // Tactile micro-hitstop & camera kick on real physical contact!
+      const heavy = canBreakArmor || dmg >= 55 || hitCount >= 3;
+      this.hitstop = Math.max(this.hitstop, heavy ? 0.048 : 0.024);
+      this.shake = Math.max(this.shake, heavy ? 0.34 : 0.16);
+      this.cb.onRumble?.(heavy ? 0.48 : 0.22, heavy ? 0.32 : 0.14, heavy ? 95 : 55);
+    }
+
     return hitCount;
+  }
+
+  _setGroupFlash(group, active, hex = 0xffffff, intensity = 0.85) {
+    if (!group) return;
+    group.traverse((child) => {
+      if (child.isMesh && child.material && child.material.emissive && child.material.side !== THREE.BackSide) {
+        if (active) {
+          if (child.userData._origEmissive === undefined) {
+            child.userData._origEmissive = child.material.emissive.getHex();
+            child.userData._origEmissiveInt = child.material.emissiveIntensity;
+          }
+          child.material.emissive.setHex(hex);
+          child.material.emissiveIntensity = intensity;
+        } else if (child.userData._origEmissive !== undefined) {
+          child.material.emissive.setHex(child.userData._origEmissive);
+          child.material.emissiveIntensity = child.userData._origEmissiveInt;
+        }
+      }
+    });
   }
 
   _hitEnemy(e, dmg, knockback, sourcePos, canBreakArmor) {
@@ -872,21 +900,28 @@ export class CrimsonCrestGame {
       }
     }
 
-    const actualDmg = e.markedTimer > 0 ? dmg * 1.85 : dmg;
+    const actualDmg = Math.round(e.markedTimer > 0 ? dmg * 1.85 : dmg);
     e.hp -= actualDmg;
-    e.flashTimer = 0.14;
+    e.flashTimer = 0.11;
     e.hitSquash = 1.0;
+    e.windupTimer = 0; // Interrupt enemy attack windup on solid hit!
+    this._setGroupFlash(e.mesh.bodyGroup, true, 0xfff3d6, 0.9);
 
     const away = e.pos.clone().sub(sourcePos).setY(0);
     if (away.lengthSq() < 0.001) away.set(0, 0, -1);
     away.normalize();
-    e.pos.addScaledVector(away, knockback * 0.28);
-    this._clampArena(e.pos);
+    // Real knockback skid velocity instead of instant teleport!
+    if (!e.knockVel) e.knockVel = new THREE.Vector3();
+    e.knockVel.addScaledVector(away, Math.max(8, knockback * 2.6));
+
+    // Directional impact spark burst at contact point!
+    const contact = e.pos.clone().addScaledVector(away, -e.radius * 0.6);
+    this._spawnImpactFlash(contact, canBreakArmor ? 0xffd166 : 0xf7a8be, canBreakArmor);
 
     if (e.hp <= 0) {
       this._killEnemy(e, sourcePos);
     } else {
-      sound.playHit(false);
+      sound.playHit(false, canBreakArmor || actualDmg >= 50);
     }
   }
 
@@ -1040,6 +1075,8 @@ export class CrimsonCrestGame {
       markedTimer: 0,
       flashTimer: 0,
       hitSquash: 0,
+      windupTimer: 0,
+      knockVel: new THREE.Vector3(),
       dead: false,
       phase: Math.random() * Math.PI * 2,
     });
@@ -1075,6 +1112,9 @@ export class CrimsonCrestGame {
       telegraph: null,
       patternIdx: 0,
       dropY: 8.5,
+      hitFlash: 0,
+      hitRecoil: 0,
+      knockVel: new THREE.Vector3(),
     };
     mesh.root.position.y = 8.5;
 
@@ -1152,18 +1192,47 @@ export class CrimsonCrestGame {
     };
     const r = rewards[kind];
     sound.playCounterSuccess(kind === 'purple');
-    this.cb.onRumble?.(kind === 'purple' ? 0.95 : 0.65, 0.55, kind === 'purple' ? 240 : 150);
-    this.shake = Math.max(this.shake, kind === 'purple' ? 0.72 : 0.42);
-    this.hitstop = kind === 'purple' ? 0.08 : 0.04;
-    this._spawnShockwave(this.boss.pos, kind === 'purple' ? 7.8 : 5.4, kind === 'purple' ? 0xc77dff : 0xffd166, 0.42);
-    this._spawnShards(this.boss.pos, kind === 'purple' ? 0xc77dff : 0xffd166, 14);
+    sound.playBossHit(true);
+    this.cb.onRumble?.(kind === 'purple' ? 0.95 : 0.7, 0.6, kind === 'purple' ? 260 : 170);
+    this.shake = Math.max(this.shake, kind === 'purple' ? 0.85 : 0.55);
+    this.hitstop = kind === 'purple' ? 0.095 : 0.055;
+
+    // Physical Dash-In Counter! Hero lunges right up to the Boss's chest leaving afterimages & slams directly into the Boss!
+    if (kind === 'cyan' || kind === 'purple') {
+      const startPos = this.pos.clone();
+      const toBoss = this.boss.pos.clone().sub(this.pos).setY(0);
+      const distToBoss = toBoss.length();
+      if (distToBoss > 0.1) {
+        toBoss.divideScalar(distToBoss);
+        const targetHeroPos = this.boss.pos.clone().addScaledVector(toBoss, -2.55);
+        this._clampArena(targetHeroPos);
+        for (let step = 0; step < 3; step++) {
+          const lerpP = startPos.clone().lerp(targetHeroPos, step / 3);
+          this._spawnAfterimage(lerpP, Math.atan2(toBoss.x, toBoss.z));
+        }
+        this.pos.copy(targetHeroPos);
+        this.facing = Math.atan2(toBoss.x, toBoss.z);
+        this.targetFacing = this.facing;
+        this.attackAnimTimer = 0.3;
+        const chest = this.boss.pos.clone().addScaledVector(toBoss, -1.2);
+        this._spawnSlashArc(chest, this.facing, 5.4, kind === 'purple' ? 0xf7a8be : 0x7cd8d6);
+        if (kind === 'purple') {
+          this._spawnSlashArc(chest, this.facing + 0.85, 6.2, 0xffd166);
+        }
+        this.boss.knockVel.addScaledVector(toBoss, kind === 'purple' ? 24 : 16);
+        this._spawnGroundCrack(this.boss.pos, kind === 'purple' ? 6.5 : 4.8);
+      }
+    }
+
+    this._spawnShockwave(this.boss.pos, kind === 'purple' ? 8.2 : 5.6, kind === 'purple' ? 0xc77dff : 0xffd166, 0.42);
+    this._spawnShards(this.boss.pos, kind === 'purple' ? 0xc77dff : 0xffd166, 16);
     if (kind === 'purple') this.goldFinisherUsed = true;
     this._addScore(r.pts, 'boss');
     this._emitFloatText(this.boss.pos, `+${r.pts.toLocaleString()}`, kind === 'purple' ? '#f7a8be' : '#ffd166');
     this.cb.onToast(r.label);
     this.cb.onScreenFlash?.(r.flash);
     this.colosseum.cheerBoost = 1;
-    this._damageBoss(tg.lowHp && kind === 'purple' ? this.boss.hp : r.dmg);
+    this._damageBoss(tg.lowHp && kind === 'purple' ? this.boss.hp : r.dmg, this.pos, true);
   }
 
   _resolveTelegraphFail(kind) {
@@ -1179,10 +1248,30 @@ export class CrimsonCrestGame {
     this.cb.onToast(`反撃 −${dmg} HP！`);
   }
 
-  _damageBoss(dmg) {
+  _damageBoss(dmg, sourcePos = this.pos, heavy = false) {
     if (!this.boss || this.boss.hp <= 0) return;
     this.boss.hp = Math.max(0, this.boss.hp - dmg);
-    this._spawnHitBurst(this.boss.pos.clone().add(new THREE.Vector3(0, 2, 0)), 0xffd166);
+
+    // Visceral physical Boss hit reaction: full-body white flash, elastic recoil, directional sparks, damage number & meaty crunch!
+    this.boss.hitFlash = 0.12;
+    this.boss.hitRecoil = heavy ? 1.2 : 0.75;
+    this._setGroupFlash(this.boss.mesh.bodyGroup, true, 0xffffff, 1.0);
+
+    const away = this.boss.pos.clone().sub(sourcePos).setY(0);
+    if (away.lengthSq() < 0.001) away.set(0, 0, -1);
+    away.normalize();
+    this.boss.knockVel.addScaledVector(away, heavy ? 12 : 6.5);
+
+    const contact = this.boss.pos.clone().addScaledVector(away, -1.6);
+    this._spawnImpactFlash(contact, heavy ? 0xffd166 : 0xf7a8be, heavy);
+    this._spawnShards(contact, heavy ? 0xffd166 : 0xf7a8be, heavy ? 10 : 5);
+    this._emitFloatText(contact, `${dmg}${heavy ? '!' : ''}`, heavy ? '#ffe08a' : '#ffffff');
+
+    sound.playBossHit(heavy);
+    this.hitstop = Math.max(this.hitstop, heavy ? 0.055 : 0.032);
+    this.shake = Math.max(this.shake, heavy ? 0.48 : 0.25);
+    this.cb.onRumble?.(heavy ? 0.75 : 0.4, heavy ? 0.5 : 0.25, heavy ? 140 : 85);
+
     if (this.boss.hp <= 0) {
       this._onVictory();
     }
@@ -1335,6 +1424,27 @@ export class CrimsonCrestGame {
     mesh.position.set(pos.x, 0.95, pos.z);
     this.vfxGroup.add(mesh);
     this.vfxList.push({ type: 'burst', mesh, age: 0, duration: 0.24 });
+  }
+
+  _spawnImpactFlash(pos, colorHex, heavy = false) {
+    const star = new THREE.Mesh(
+      new THREE.OctahedronGeometry(heavy ? 0.95 : 0.62, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0, blending: THREE.AdditiveBlending })
+    );
+    star.position.set(pos.x, 1.35, pos.z);
+    star.scale.set(1.8, 0.35, 1.8);
+    star.rotation.y = Math.random() * Math.PI;
+    this.vfxGroup.add(star);
+    this.vfxList.push({ type: 'burst', mesh: star, age: 0, duration: heavy ? 0.2 : 0.14 });
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.25, 0.65, 16),
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    ring.position.set(pos.x, 1.35, pos.z);
+    ring.lookAt(this.camera.position);
+    this.vfxGroup.add(ring);
+    this.vfxList.push({ type: 'ring', mesh: ring, age: 0, duration: heavy ? 0.26 : 0.18, maxRadius: heavy ? 3.8 : 2.3 });
   }
 
   _spawnShards(pos, colorHex, count = 6) {
@@ -1661,6 +1771,7 @@ export class CrimsonCrestGame {
       }
     }
     this._clampArena(this.pos);
+    this._resolveBodyCollisions();
 
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
@@ -1733,7 +1844,7 @@ export class CrimsonCrestGame {
       }
       if (this.boss && !p.hitSet.has(this.boss) && p.pos.distanceTo(this.boss.pos) < 2.5) {
         p.hitSet.add(this.boss);
-        this._damageBoss(Math.round(p.damage * 0.55));
+        this._damageBoss(Math.round(p.damage * 0.6), p.pos, p.piercing);
         if (!p.piercing) remove = true;
       }
 
@@ -1753,10 +1864,15 @@ export class CrimsonCrestGame {
       }
 
       for (const e of this.enemies) {
+        if (e.knockVel && e.knockVel.lengthSq() > 0.04) {
+          e.pos.addScaledVector(e.knockVel, dt);
+          e.knockVel.multiplyScalar(Math.exp(-10.5 * dt));
+          this._clampArena(e.pos);
+        }
         if (e.hitSquash > 0) {
           e.hitSquash = Math.max(0, e.hitSquash - dt * 7);
           const baseS = e.type === 'armored' ? 1.36 : e.type === 'bomber' ? 1.08 : e.type === 'runner' ? 0.96 : 1.0;
-          e.mesh.root.scale.set(baseS * (1 + e.hitSquash * 0.22), baseS * (1 - e.hitSquash * 0.24), baseS * (1 + e.hitSquash * 0.22));
+          e.mesh.root.scale.set(baseS * (1 + e.hitSquash * 0.26), baseS * (1 - e.hitSquash * 0.28), baseS * (1 + e.hitSquash * 0.26));
         }
         if (e.markedTimer > 0) {
           e.markedTimer -= dt;
@@ -1765,8 +1881,9 @@ export class CrimsonCrestGame {
           continue;
         } else if (e.flashTimer > 0) {
           e.flashTimer -= dt;
-          e.mesh.head.material.emissive.setHex(0xffffff);
-          e.mesh.head.material.emissiveIntensity = 1.2;
+          if (e.flashTimer <= 0) {
+            this._setGroupFlash(e.mesh.bodyGroup, false);
+          }
         } else {
           e.mesh.head.material.emissive.setHex(e.type === 'bomber' ? 0xff4500 : 0x000000);
           e.mesh.head.material.emissiveIntensity = e.type === 'bomber' ? 0.75 : 0;
@@ -1848,24 +1965,44 @@ export class CrimsonCrestGame {
       }
       return;
     }
+
+    // Apply physical Boss knockback skid + hit-flash decay + elastic hit-recoil!
+    if (b.knockVel && b.knockVel.lengthSq() > 0.04) {
+      b.pos.addScaledVector(b.knockVel, dt);
+      b.knockVel.multiplyScalar(Math.exp(-8.5 * dt));
+      this._clampArena(b.pos);
+    }
+    if (b.hitFlash > 0) {
+      b.hitFlash -= dt;
+      if (b.hitFlash <= 0) {
+        this._setGroupFlash(b.mesh.bodyGroup, false);
+      }
+    }
+    if (b.hitRecoil > 0) {
+      b.hitRecoil = Math.max(0, b.hitRecoil - dt * 5.2);
+    }
+
     const toHero = this.pos.clone().sub(b.pos).setY(0);
     const dist = toHero.length();
     if (dist > 0.01) {
       b.mesh.root.rotation.y = Math.atan2(toHero.x, toHero.z);
     }
 
+    const recoilJitter = b.hitRecoil > 0 ? Math.sin(this.time * 65) * b.hitRecoil * 0.22 : 0;
+
     if (b.state === 'idle') {
       b.stateTimer -= dt;
-      if (dist > 6.5) {
+      if (dist > 6.2) {
         b.pos.addScaledVector(toHero.normalize(), 3.8 * dt);
       }
-      b.mesh.root.position.set(b.pos.x, Math.abs(Math.sin(this.time * 4.5)) * 0.22, b.pos.z);
+      b.mesh.root.position.set(b.pos.x + recoilJitter, Math.abs(Math.sin(this.time * 4.5)) * 0.22, b.pos.z);
       if (b.mesh.bodyGroup) {
-        b.mesh.bodyGroup.scale.set(1 + Math.sin(this.time * 3) * 0.03, 1 - Math.sin(this.time * 3) * 0.03, 1);
-        b.mesh.bodyGroup.rotation.x *= 0.85;
+        const sq = b.hitRecoil * 0.14;
+        b.mesh.bodyGroup.scale.set(1 + sq + Math.sin(this.time * 3) * 0.03, 1 - sq - Math.sin(this.time * 3) * 0.03, 1 + sq);
+        b.mesh.bodyGroup.rotation.x = -b.hitRecoil * 0.26;
       }
-      b.mesh.rightArm.rotation.x = Math.sin(this.time * 3.5) * 0.3;
-      b.mesh.leftArm.rotation.x = -Math.sin(this.time * 3.5) * 0.25;
+      b.mesh.rightArm.rotation.x = Math.sin(this.time * 3.5) * 0.3 - b.hitRecoil * 0.5;
+      b.mesh.leftArm.rotation.x = -Math.sin(this.time * 3.5) * 0.25 - b.hitRecoil * 0.4;
       if (b.stateTimer <= 0) {
         this._startBossTelegraph();
       }
@@ -1886,12 +2023,13 @@ export class CrimsonCrestGame {
       const pulse = 1 + Math.sin(this.time * 24) * 0.07;
       this.telegraphVis.ring.scale.setScalar(pulse);
       this.telegraphVis.hazardDisc.rotation.z = this.time * 0.55;
-      // Dramatic full-body boss windup pose!
+      b.mesh.root.position.set(b.pos.x + recoilJitter, 0, b.pos.z);
       b.mesh.rightArm.rotation.x = -1.65 * tg.progress;
       b.mesh.leftArm.rotation.x = -1.1 * tg.progress;
       if (b.mesh.bodyGroup) {
-        b.mesh.bodyGroup.rotation.x = -0.18 * tg.progress;
-        b.mesh.bodyGroup.scale.set(1 + tg.progress * 0.08, 1 - tg.progress * 0.06, 1 + tg.progress * 0.08);
+        const sq = b.hitRecoil * 0.12;
+        b.mesh.bodyGroup.rotation.x = -0.18 * tg.progress - b.hitRecoil * 0.2;
+        b.mesh.bodyGroup.scale.set(1 + tg.progress * 0.08 + sq, 1 - tg.progress * 0.06 - sq, 1 + tg.progress * 0.08 + sq);
       }
 
       if (tg.timer <= 0) {
@@ -1899,15 +2037,70 @@ export class CrimsonCrestGame {
       }
     } else if (b.state === 'staggered') {
       b.stateTimer -= dt;
-      b.mesh.root.position.set(b.pos.x + Math.sin(this.time * 48) * 0.14, 0, b.pos.z);
+      b.mesh.root.position.set(b.pos.x + Math.sin(this.time * 48) * 0.18, 0, b.pos.z);
       if (b.mesh.bodyGroup) {
-        b.mesh.bodyGroup.rotation.x = -0.32;
+        b.mesh.bodyGroup.rotation.x = -0.34 - b.hitRecoil * 0.18;
       }
-      b.mesh.rightArm.rotation.x = 0.6;
-      b.mesh.leftArm.rotation.x = 0.6;
+      b.mesh.rightArm.rotation.x = 0.65;
+      b.mesh.leftArm.rotation.x = 0.65;
       if (b.stateTimer <= 0) {
         b.state = 'idle';
         b.stateTimer = 1.1;
+      }
+    }
+  }
+
+  _resolveBodyCollisions() {
+    if (this.boss && this.boss.hp > 0 && this.boss.dropY <= 0) {
+      const dx = this.pos.x - this.boss.pos.x;
+      const dz = this.pos.z - this.boss.pos.z;
+      const d = Math.hypot(dx, dz);
+      const minD = 2.45;
+      if (d < minD && d > 0.0001) {
+        const push = minD - d;
+        this.pos.x += (dx / d) * push;
+        this.pos.z += (dz / d) * push;
+        this._clampArena(this.pos);
+      }
+    }
+
+    if (this.dodgeTimer <= 0 && !this.hammerLeaping) {
+      for (const e of this.enemies) {
+        if (e.dead) continue;
+        const dx = this.pos.x - e.pos.x;
+        const dz = this.pos.z - e.pos.z;
+        const d = Math.hypot(dx, dz);
+        const minD = 0.72 + e.radius;
+        if (d < minD && d > 0.0001) {
+          const overlap = minD - d;
+          this.pos.x += (dx / d) * overlap * 0.45;
+          this.pos.z += (dz / d) * overlap * 0.45;
+          e.pos.x -= (dx / d) * overlap * 0.55;
+          e.pos.z -= (dz / d) * overlap * 0.55;
+        }
+      }
+    }
+
+    const n = this.enemies.length;
+    for (let i = 0; i < n; i++) {
+      const a = this.enemies[i];
+      if (a.dead) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = this.enemies[j];
+        if (b.dead) continue;
+        const dx = b.pos.x - a.pos.x;
+        const dz = b.pos.z - a.pos.z;
+        const d = Math.hypot(dx, dz);
+        const minD = a.radius + b.radius;
+        if (d < minD && d > 0.0001) {
+          const half = (minD - d) * 0.45;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.pos.x -= nx * half;
+          a.pos.z -= nz * half;
+          b.pos.x += nx * half;
+          b.pos.z += nz * half;
+        }
       }
     }
   }
