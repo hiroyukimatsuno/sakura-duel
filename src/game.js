@@ -268,6 +268,8 @@ export class CrimsonCrestGame {
     this.attackCounter = 0;
     this.thunderTick = 0;
     this.choosingBlessing = false;
+    this.pendingBlessings = 0;
+    this.blessingDelay = 0;
     this.slowMoTimer = 0;
     this.radialBlur = 0;
     if (this.thunderOrbsGroup) this.thunderOrbsGroup.visible = false;
@@ -325,27 +327,8 @@ export class CrimsonCrestGame {
     this.facing = 0.28;
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
-
-    // Update Real-Time 3D Weapon Ribbon Trail!
-    const isSwinging = this.attackAnimTimer > 0 || this.hammerLeaping || this.hammerSlamTimer > 0.12;
-    const trailCol = this.feverTimer > 0 ? 0xffd166 : this.selectedWeapon === 'katana' ? 0xf7a8be : this.selectedWeapon === 'bow' ? 0x7cd8d6 : this.selectedWeapon === 'gauntlet' ? 0xcfa0ff : 0xff922b;
-    this.weaponTrail.update(this.hero.weaponPivot, isSwinging, trailCol);
-
-    // Update Orbiting Thunder Cloak Blessing!
-    if (this.thunderCloakLv > 0) {
-      this.thunderOrbsGroup.visible = true;
-      this.thunderOrbsGroup.position.copy(this.pos);
-      this.thunderOrbsGroup.rotation.y += dt * 4.5;
-      this.thunderTick -= dt;
-      if (this.thunderTick <= 0) {
-        this.thunderTick = 0.28;
-        for (const e of [...this.enemies]) {
-          if (!e.dead && e.pos.distanceTo(this.pos) < 3.1) {
-            this._hitEnemy(e, 24 + this.thunderCloakLv * 14, 3.0, this.pos, false);
-          }
-        }
-      }
-    }
+    if (this.weaponTrail) this.weaponTrail.clear();
+    if (this.thunderOrbsGroup) this.thunderOrbsGroup.visible = false;
     this.hero.bodyGroup.position.y = 0;
     this.hero.runeRing.visible = false;
     this.hero.pointer.visible = false;
@@ -497,6 +480,15 @@ export class CrimsonCrestGame {
       this._emitFloatText(this.pos, `${def.icon} ${def.name} 授与！`, '#ffe08a');
     }
     this.choosingBlessing = false;
+    this.attackHeld = false;
+    this.attackHoldTime = 0;
+    this.attackBuffer = 0;
+    this.dodgeBuffer = 0;
+    this.keys.delete('Space');
+    this.invulnTimer = Math.max(this.invulnTimer, 0.75);
+    if (this.pendingBlessings > 0) {
+      this.blessingDelay = 0.25;
+    }
   }
   togglePause(force) {
     if (this.state === 'title' || this.state === 'gameover' || this.state === 'victory' || this.choosingBlessing) return;
@@ -510,7 +502,7 @@ export class CrimsonCrestGame {
       this.togglePause();
       return;
     }
-    if (this.paused) return;
+    if (this.paused || this.choosingBlessing) return;
     this.keys.add(code);
 
     if (code === 'Space' && !this.attackHeld) {
@@ -530,7 +522,7 @@ export class CrimsonCrestGame {
   }
 
   triggerFever() {
-    if (!this._isPlayable() || this.feverTimer > 0 || this.feverGauge < 100) return;
+    if (this.paused || this.choosingBlessing || !this._isPlayable() || this.feverTimer > 0 || this.feverGauge < 100) return;
     this.feverGauge = 0;
     this.feverTimer = 7.2;
     sound.playCounterSuccess(true);
@@ -565,7 +557,7 @@ export class CrimsonCrestGame {
   }
 
   triggerAttackDown() {
-    if (this.paused || !this._isPlayable()) return;
+    if (this.paused || this.choosingBlessing || !this._isPlayable()) return;
     this.attackHeld = true;
     this.attackHoldTime = 0;
     this.chargeNotified = false;
@@ -611,7 +603,7 @@ export class CrimsonCrestGame {
   }
 
   triggerDodge() {
-    if (!this._isPlayable()) return;
+    if (this.paused || this.choosingBlessing || !this._isPlayable()) return;
     if (this.dodgeCooldown > 0 || this.dodgeTimer > 0) {
       this.dodgeBuffer = 0.16;
       return;
@@ -1189,9 +1181,9 @@ export class CrimsonCrestGame {
       this.level++;
       sound.playLevelUp();
       if (this.cb.onShowBlessings && this.state === 'horde') {
-        const pool = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
-        this.choosingBlessing = true;
-        this.cb.onShowBlessings(pool, this.level);
+        this.pendingBlessings++;
+        this.blessingDelay = Math.max(this.blessingDelay, 0.3);
+        this._emitFloatText(this.pos, `段位 ${this.level}！ 御神託降臨`, '#ffe08a');
       } else {
         this.fireLv++;
       }
@@ -1384,6 +1376,8 @@ export class CrimsonCrestGame {
   // --- BOSS PHASE & TELEGRAPH DUEL SYSTEM ---
 
   _enterBossPhase(bossDef) {
+    this.pendingBlessings = 0;
+    this.blessingDelay = 0;
     if (this.enemies.length > 0) {
       const bonus = this.enemies.length * 200;
       this._addScore(bonus, 'horde');
@@ -1857,7 +1851,7 @@ export class CrimsonCrestGame {
 
   _loop(now) {
     requestAnimationFrame(this._loop);
-    this.cb.onPollGamepad?.({ isPlayable: this._isPlayable(), paused: this.paused, state: this.state });
+    this.cb.onPollGamepad?.({ isPlayable: this._isPlayable(), paused: this.paused || this.choosingBlessing, state: this.state });
     let dt = Math.min(0.05, (now - this._lastFrame) / 1000);
     this._lastFrame = now;
 
@@ -2035,6 +2029,35 @@ export class CrimsonCrestGame {
       : this.combo >= 60 ? 0xff8442 : this.combo >= 30 ? 0xffd166 : this.combo >= 12 ? 0xf7a8be : 0x88e6e4;
     this.hero.runeRing.material.color.setHex(runeCol);
     this.hero.runeRing.material.emissive.setHex(runeCol);
+
+    // Open queued Blessing modal only when grounded and not mid-jump/swing/dodge!
+    if (this.blessingDelay > 0) this.blessingDelay = Math.max(0, this.blessingDelay - dt);
+    if (
+      this.state === 'horde' &&
+      this.pendingBlessings > 0 &&
+      !this.choosingBlessing &&
+      this.blessingDelay <= 0 &&
+      !this.hammerLeaping &&
+      this.vy === 0 &&
+      this.hero.bodyGroup.position.y <= 0.18 &&
+      this.dodgeTimer <= 0 &&
+      this.attackAnimTimer <= 0 &&
+      this.hammerSlamTimer <= 0 &&
+      this.hitstop <= 0 &&
+      this.slowMoTimer <= 0
+    ) {
+      this.pendingBlessings--;
+      this.choosingBlessing = true;
+      this.attackHeld = false;
+      this.attackHoldTime = 0;
+      this.attackBuffer = 0;
+      this.dodgeBuffer = 0;
+      this.cb.onKeyVisual('attack', false);
+      this.cb.onKeyVisual('dodge', false);
+      const pool = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
+      this.cb.onShowBlessings(pool, this.level);
+      return;
+    }
 
     // Consume buffered inputs on first ready frame!
     if (this.dodgeBuffer > 0) {

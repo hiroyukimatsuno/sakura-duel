@@ -139,6 +139,7 @@ let flashTimer = null;
 let gamepadMgr = null;
 let activeBlessingChoices = [];
 let blessingFocusIdx = 0;
+let blessingOpenedAt = 0;
 
 function setInputPromptMode(isGamepad) {
   const atkKey = $('keycap-attack-key');
@@ -268,6 +269,7 @@ const game = new CrimsonCrestGame(els.canvas, {
   onShowBlessings(choices, level) {
     activeBlessingChoices = choices;
     blessingFocusIdx = 0;
+    blessingOpenedAt = performance.now();
     $('blessing-title').textContent = `⛩ 御神託 — 段位 ${level}！ 力を選べ`;
     renderBlessingsModal();
     openModal('blessings');
@@ -576,7 +578,8 @@ function renderBlessingsModal() {
   });
 }
 
-function chooseBlessing(idx) {
+function chooseBlessing(idx, force = false) {
+  if (!force && performance.now() - blessingOpenedAt < 260) return;
   const chosen = activeBlessingChoices[idx];
   if (!chosen) return;
   activeBlessingChoices = [];
@@ -1021,6 +1024,7 @@ gamepadMgr = new GamepadManager({
   },
   onMenuCancel() {
     setInputPromptMode(true);
+    if (game.choosingBlessing) return;
     if (!els.modalBackdrop.classList.contains('hidden')) {
       if (game.paused) {
         game.togglePause(false);
