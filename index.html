@@ -28,7 +28,7 @@
         <div class="top-pills">
           <span id="gamepad-pill" class="pill-btn gamepad-pill hidden">🎮 コントローラー</span>
           <button id="btn-fox-shrine" class="pill-btn" type="button">
-            <span class="pill-icon">🦊</span> 白狐
+            <span class="pill-icon">🦊</span> 稽古場
           </button>
           <button id="btn-equip" class="pill-btn" type="button">
             <span class="pill-icon">🎭</span> 装束 <span id="pill-helm-count" class="pill-badge">1/6</span>
@@ -38,9 +38,16 @@
         </div>
       </header>
 
+      <div id="title-controls-bar" class="title-controls-bar">
+        <span><kbd id="tc-move">WASD / 矢印</kbd> 移動</span>
+        <span><kbd id="tc-attack">SPACE / クリック</kbd> 攻撃</span>
+        <span><kbd id="tc-dodge">SHIFT</kbd> 回避</span>
+        <span><kbd id="tc-fever">E / △</kbd> 桜花乱舞</span>
+      </div>
+
       <aside class="weapon-card">
         <div class="card-header">
-          <h2>得物を選ぶ</h2>
+          <h2>武器を選ぶ</h2>
           <button id="btn-howto" class="link-btn" type="button">▶ 遊び方</button>
         </div>
 
@@ -58,12 +65,15 @@
           <span>1秒最多 <strong id="best-1s">0</strong>体</span>
         </div>
 
-        <button id="btn-start-arena" class="cta-gold-btn" type="button">舞殿に立つ</button>
+        <button id="btn-start-arena" class="cta-gold-btn" type="button">
+          <span class="cta-main">▶ 出陣する</span>
+          <span class="cta-sub">45秒の妖戦 → 大妖決戦</span>
+        </button>
 
         <div class="sub-links">
-          <button id="btn-duel-mode" class="sub-link" type="button">⚔ 一騎討ち</button>
-          <button id="btn-practice-mode" class="sub-link accent-purple" type="button">» 酒呑童子と稽古</button>
-          <button id="btn-records" class="sub-link" type="button">戦績絵巻</button>
+          <button id="btn-duel-mode" class="sub-link" type="button">⚔ ボス一騎討ち</button>
+          <button id="btn-practice-mode" class="sub-link accent-purple" type="button">🦊 稽古（無敵練習）</button>
+          <button id="btn-records" class="sub-link" type="button">🏆 全国番付</button>
         </div>
       </aside>
     </div>
@@ -90,7 +100,7 @@
           <div class="hud-meta">
             <span id="hud-level">段位 1</span>
             <span id="hud-kills">0体</span>
-            <span id="hud-timer">0:45</span>
+            <span id="hud-timer" class="hud-timer-pill">大妖まで 0:45</span>
           </div>
           <div id="hud-weapon-gauge" class="hud-weapon-gauge"></div>
         </div>
@@ -123,18 +133,29 @@
 
       <div id="floating-feed" class="floating-feed"></div>
 
+      <!-- Clear Center-Low Boss Action Callout -->
+      <div id="boss-action-callout" class="boss-action-callout hidden">
+        <div id="boss-callout-main" class="boss-callout-main">⚡ SHIFT で回避！</div>
+        <div id="boss-callout-sub" class="boss-callout-sub">金色の瞬間に受け流せ</div>
+        <div class="boss-callout-bar-wrap"><div id="boss-callout-bar" class="boss-callout-bar"></div></div>
+      </div>
+
       <div class="hud-bottom-right">
         <div id="multikill-popup" class="multikill-popup hidden"></div>
       </div>
 
       <div class="hud-bottom-center">
+        <div id="keycap-move-wrap" class="keycap-btn keycap-passive">
+          <span id="keycap-move-key" class="keycap-key">WASD / 矢印</span>
+          <span class="keycap-label">移動</span>
+        </div>
         <button id="btn-key-attack" class="keycap-btn" type="button">
           <span id="keycap-attack-key" class="keycap-key">SPACE</span>
-          <span class="keycap-label">斬撃</span>
+          <span class="keycap-label">攻撃</span>
         </button>
         <button id="btn-key-dodge" class="keycap-btn" type="button">
           <span id="keycap-dodge-key" class="keycap-key">SHIFT</span>
-          <span class="keycap-label">見切り回避</span>
+          <span class="keycap-label">回避</span>
         </button>
         <button id="btn-key-fever" class="keycap-btn fever-btn" type="button">
           <span id="keycap-fever-key" class="keycap-key">E / △</span>
@@ -154,25 +175,29 @@
         </div>
         <div class="modal-body howto-body">
           <div class="howto-section">
-            <h4>基本操作（キーボード / コントローラー対応）</h4>
-            <p><strong>移動:</strong> WASD / 矢印キー / 左スティック・十字キー<br /><strong>攻撃:</strong> SPACE / クリック / A(×)・X(□)・R1・R2（タップ・長押し）<br /><strong>回避:</strong> SHIFT / 右クリック / B(○)・L1・L2<br /><strong>一時停止:</strong> ESC / START(OPTIONS)　※タイトル画面ではL1/R1で得物切替、X/Yで試し打ち</p>
+            <h4>1. ゲームの流れ</h4>
+            <p>① <strong>45秒間</strong>、押し寄せる妖を倒しまくる（途中で<strong>御神託</strong>を2回選んで強化！）<br />② 45秒経つと<strong>大妖（ボス）</strong>が降臨。予兆を見極めて撃破すれば勝利！</p>
           </div>
           <div class="howto-section">
-            <h4>4つの和の得物</h4>
+            <h4>2. 基本操作（キーボード / コントローラー対応）</h4>
+            <p><strong>移動:</strong> WASD / 矢印キー / 左スティック<br /><strong>攻撃:</strong> SPACE / クリック / A(×)・R1<br /><strong>回避:</strong> SHIFT / 右クリック / B(○)・L1<br /><strong>桜花乱舞（必殺）:</strong> ゲージ100%で E / Q / Y(△)</p>
+          </div>
+          <div class="howto-section">
+            <h4>3. 大妖戦の4色予兆（画面中央の指示に従うだけ！）</h4>
             <ul>
-              <li><strong>鬼金棒:</strong> タップで跳躍叩きつけ、長押しで足元強打。着地の瞬間に再タップで<strong>地鳴り余波（+4,000点）</strong>！</li>
-              <li><strong>桜名刀:</strong> 拍子よく3連斬りで<strong>桜一閃（+1,200点）</strong>。3連続コンボで<strong>満月桜斬（+2,400点）</strong>＆回避短縮！</li>
-              <li><strong>破魔弓:</strong> 長押し満引きの<strong>破魔矢</strong>で妖を金色に封じ、続く2連タップで<strong>連射滅却（+3,600点）</strong>！</li>
-              <li><strong>雷籠手:</strong> 複数ヒットで<strong>霊気 ◆</strong>を蓄積（最大2）。3連打で<strong>百花連打</strong>、霊気最大で<strong>鳴神掌（+10,000点）</strong>！</li>
+              <li><span class="tag-gold">金色</span>：<strong>SHIFT（B/○）</strong>で回避して反撃！</li>
+              <li><span class="tag-cyan">水色</span>：<strong>SPACE（A/×）</strong>でカウンター一撃！</li>
+              <li><span class="tag-purple">紫色</span>：<strong>SPACE を2回連打</strong>で大ダメージ＆+1万点！</li>
+              <li><span class="tag-red">赤色</span>：回避を使わず<strong>歩いて赤い円の外へ</strong>出る！</li>
             </ul>
           </div>
           <div class="howto-section">
-            <h4>大妖戦の床予兆（結界紋）</h4>
+            <h4>4. 4つの武器</h4>
             <ul>
-              <li><span class="tag-gold">金色の紋</span>：金色の瞬間に<strong>SHIFT回避</strong>で受け流す</li>
-              <li><span class="tag-cyan">浅葱の紋</span>：<strong>SPACE一撃</strong>でカウンター</li>
-              <li><span class="tag-purple">紫の二連紋</span>：<strong>勝負 +1万</strong>！<strong>SPACE二段打ち</strong>（右＋SPACEで安全な一撃も可）</li>
-              <li><span class="tag-red">朱の危険円</span>：回避を使わず歩いて外へ出て大妖を怯ませる</li>
+              <li><strong>鬼金棒:</strong> 跳躍叩きつけ。着地時に再タップで<strong>地鳴り余波（+2,500点）</strong></li>
+              <li><strong>桜名刀:</strong> 3連斬りで<strong>桜一閃（+1,500点）</strong>。3連続で<strong>満月桜斬（+3,500点）</strong></li>
+              <li><strong>破魔弓:</strong> 長押し貫通矢のあと、2連速射で<strong>連射滅却（+3,600点）</strong></li>
+              <li><strong>雷籠手:</strong> 複数ヒットで霊気◆を2つ溜め、3段目で<strong>鳴神掌（+6,000点）</strong></li>
             </ul>
           </div>
         </div>

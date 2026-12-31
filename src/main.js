@@ -107,6 +107,10 @@ const els = {
   bossTelegraphHint: $('boss-telegraph-hint'),
   bossTelegraphBarWrap: $('boss-telegraph-bar-wrap'),
   bossTelegraphBar: $('boss-telegraph-bar'),
+  bossCallout: $('boss-action-callout'),
+  bossCalloutMain: $('boss-callout-main'),
+  bossCalloutSub: $('boss-callout-sub'),
+  bossCalloutBar: $('boss-callout-bar'),
   comboBadge: $('combo-badge'),
   comboNum: $('combo-num'),
   comboMult: $('combo-mult'),
@@ -141,11 +145,24 @@ let activeBlessingChoices = [];
 let blessingFocusIdx = 0;
 let blessingOpenedAt = 0;
 
+let isGamepadInput = false;
+
 function setInputPromptMode(isGamepad) {
+  isGamepadInput = isGamepad;
+  const moveKey = $('keycap-move-key');
   const atkKey = $('keycap-attack-key');
   const dodgeKey = $('keycap-dodge-key');
+  if (moveKey) moveKey.textContent = isGamepad ? 'Lスティック' : 'WASD / 矢印';
   if (atkKey) atkKey.textContent = isGamepad ? 'A / ×' : 'SPACE';
   if (dodgeKey) dodgeKey.textContent = isGamepad ? 'B / ○' : 'SHIFT';
+  const tcMove = $('tc-move');
+  const tcAtk = $('tc-attack');
+  const tcDodge = $('tc-dodge');
+  const tcFever = $('tc-fever');
+  if (tcMove) tcMove.textContent = isGamepad ? 'Lスティック' : 'WASD / 矢印';
+  if (tcAtk) tcAtk.textContent = isGamepad ? 'A / ×' : 'SPACE / クリック';
+  if (tcDodge) tcDodge.textContent = isGamepad ? 'B / ○' : 'SHIFT';
+  if (tcFever) tcFever.textContent = isGamepad ? 'Y / △' : 'E / △';
 }
 
 // Render genuine 3D lit weapon thumbnails once at startup
@@ -186,6 +203,9 @@ function triggerScreenFlash(kind) {
 }
 
 function addToast(text) {
+  while (els.floatingFeed.children.length >= 2) {
+    els.floatingFeed.firstElementChild.remove();
+  }
   const div = document.createElement('div');
   div.className = 'feed-toast';
   div.textContent = text;
@@ -288,7 +308,8 @@ const game = new CrimsonCrestGame(els.canvas, {
 
     const mins = Math.floor(h.timer / 60);
     const secs = String(h.timer % 60).padStart(2, '0');
-    els.hudTimer.textContent = `${mins}:${secs}`;
+    const timerPrefix = game.mode === 'practice' ? '稽古中 ' : h.isCountdownTimer ? '大妖まで ' : '経過 ';
+    els.hudTimer.textContent = `${timerPrefix}${mins}:${secs}`;
 
     const procs = [];
     if (h.armorBreak) procs.push('鎧破壊！ 追撃 ×2');
@@ -342,25 +363,49 @@ const game = new CrimsonCrestGame(els.canvas, {
         els.bossTelegraphBarWrap.classList.remove('hidden');
         const remPct = Math.max(0, (1 - tg.progress) * 100);
         els.bossTelegraphBar.style.width = `${remPct}%`;
+        const atkBtn = isGamepadInput ? 'A / ×' : 'SPACE';
+        const dodgeBtn = isGamepadInput ? 'B / ○' : 'SHIFT';
+        let barGrad = 'linear-gradient(90deg, #ff6b6b, #ff922b)';
+        let mainTxt = '';
+        let subTxt = '';
         if (tg.kind === 'gold') {
-          els.bossTelegraphHint.innerHTML = `<span class="tag-gold">⚡ 金色回避 — SHIFTで受け流せ！</span>`;
-          els.bossTelegraphBar.style.background = 'linear-gradient(90deg, #ffd166, #ff9f43)';
+          els.bossTelegraphHint.innerHTML = `<span class="tag-gold">⚡ 金色回避 — ${dodgeBtn}！</span>`;
+          barGrad = 'linear-gradient(90deg, #ffd166, #ff9f43)';
+          mainTxt = `⚡ ${dodgeBtn} で回避！`;
+          subTxt = '金色の瞬間に受け流して反撃';
         } else if (tg.kind === 'cyan') {
-          els.bossTelegraphHint.innerHTML = `<span class="tag-cyan">➔ 一撃カウンター — SPACE！</span>`;
-          els.bossTelegraphBar.style.background = 'linear-gradient(90deg, #5ce1e6, #22b8cf)';
+          els.bossTelegraphHint.innerHTML = `<span class="tag-cyan">⚔ 反撃好機 — ${atkBtn}！</span>`;
+          barGrad = 'linear-gradient(90deg, #5ce1e6, #22b8cf)';
+          mainTxt = `⚔ ${atkBtn} で反撃！`;
+          subTxt = 'カウンター一撃を叩き込め';
         } else if (tg.kind === 'purple') {
-          els.bossTelegraphHint.innerHTML = `<span class="tag-purple">« 勝負 +1万 (SPACE×2)</span>　<span class="tag-cyan">➔ 一撃 (右+SPACE)</span>`;
-          els.bossTelegraphBar.style.background = 'linear-gradient(90deg, #c77dff, #ff6b6b)';
+          els.bossTelegraphHint.innerHTML = `<span class="tag-purple">💥 勝負 +1万 (${atkBtn}×2)</span>`;
+          barGrad = 'linear-gradient(90deg, #c77dff, #ff6b6b)';
+          mainTxt = `💥 ${atkBtn} を2回連打！`;
+          subTxt = '決まれば大ダメージ＆+1万点（右＋攻撃で安全反撃）';
         } else {
-          els.bossTelegraphHint.innerHTML = `<span class="tag-red">⚠ 危険地帯 — 回避せず歩いて外へ！</span>`;
-          els.bossTelegraphBar.style.background = 'linear-gradient(90deg, #ff6b6b, #ff922b)';
+          els.bossTelegraphHint.innerHTML = `<span class="tag-red">🏃 危険地帯 — 歩いて外へ！</span>`;
+          barGrad = 'linear-gradient(90deg, #ff6b6b, #ff922b)';
+          mainTxt = '🏃 回避せず歩いて外へ！';
+          subTxt = '赤い円から出ればボスが怯む';
+        }
+        els.bossTelegraphBar.style.background = barGrad;
+        if (els.bossCallout) {
+          els.bossCallout.classList.remove('hidden', 'kind-gold', 'kind-cyan', 'kind-purple', 'kind-red');
+          els.bossCallout.classList.add(`kind-${tg.kind}`);
+          els.bossCalloutMain.textContent = mainTxt;
+          els.bossCalloutSub.textContent = subTxt;
+          els.bossCalloutBar.style.width = `${remPct}%`;
+          els.bossCalloutBar.style.background = barGrad;
         }
       } else {
         els.bossTelegraphHint.classList.add('hidden');
         els.bossTelegraphBarWrap.classList.add('hidden');
+        els.bossCallout?.classList.add('hidden');
       }
     } else {
       els.bossBanner.classList.add('hidden');
+      els.bossCallout?.classList.add('hidden');
     }
   },
   onBattleEnd(res) {
