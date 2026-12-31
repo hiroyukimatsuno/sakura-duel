@@ -679,11 +679,11 @@ export class CrimsonCrestGame {
     this.cb.onRumble?.(0.55, 0.35, 130);
     this.shake = Math.max(this.shake, 0.4);
     const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
-    this._spawnShockwave(impactPos, 5.0, 0xff922b);
-    this._spawnGroundCrack(impactPos, 4.4);
+    this._spawnShockwave(impactPos, 5.8, 0xff922b);
+    this._spawnGroundCrack(impactPos, 4.8);
     this._spawnShards(impactPos, 0xffb703, 9);
-    const hits = this._damageArea(impactPos, 5.0, 48, 5.8, true);
-    if (hits >= 2) {
+    const hits = this._damageArea(impactPos, 5.8, 52, 6.5, true);
+    if (hits >= 3) {
       this._hammerAftershock(true);
     } else {
       this.hammerLandingWindow = 0.48;
@@ -698,10 +698,10 @@ export class CrimsonCrestGame {
     this.shake = Math.max(this.shake, 0.58);
     this.hitstop = 0.05;
     const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
-    this._spawnShockwave(impactPos, 7.6, 0xffd166, 0.42);
-    this._spawnGroundCrack(impactPos, 6.8);
+    this._spawnShockwave(impactPos, 9.0, 0xffd166, 0.42);
+    this._spawnGroundCrack(impactPos, 7.2);
     this._spawnShards(impactPos, 0xffd166, 14);
-    this._damageArea(impactPos, 7.6, 72, 9.0, true);
+    this._damageArea(impactPos, 9.0, 78, 9.5, true);
     this._addScore(4000, 'horde');
     this._emitFloatText(impactPos, '地鳴り余波 +4,000', '#ffd166');
     this.cb.onToast(auto ? '大余波自動発動！ +4,000点' : '着地余波成功！ +4,000点');
@@ -735,11 +735,11 @@ export class CrimsonCrestGame {
 
     const center = this.pos.clone().addScaledVector(fwd, 1.85);
     const isThird = this.katanaStep === 3;
-    const radius = isThird ? 5.8 : 4.4;
-    const dmg = isThird ? 60 : 36;
+    const radius = isThird ? 6.6 : 4.9;
+    const dmg = isThird ? 64 : 38;
 
     this._spawnSlashArc(center, this.facing, radius, isThird ? 0xffd166 : 0x5ce1e6);
-    const hits = this._damageArea(center, radius, dmg, isThird ? 4.8 : 2.2, isThird);
+    const hits = this._damageArea(center, radius, dmg, isThird ? 5.2 : 2.6, isThird);
 
     if (hits > 0) {
       this.dodgeCooldown = Math.max(0, this.dodgeCooldown - 0.32);
@@ -748,9 +748,9 @@ export class CrimsonCrestGame {
         this.katanaFullCombos++;
         if (this.katanaFullCombos >= 3) {
           this.katanaFullCombos = 0;
-          this._spawnShockwave(this.pos, 8.5, 0x90f1ef, 0.45);
+          this._spawnShockwave(this.pos, 9.8, 0x90f1ef, 0.45);
           this._spawnShards(this.pos, 0x90f1ef, 14);
-          this._damageArea(this.pos, 8.5, 98, 7.5, true);
+          this._damageArea(this.pos, 9.8, 105, 8.0, true);
           this._addScore(2400, 'horde');
           this._emitFloatText(this.pos, '満月桜斬 +2,400', '#f7a8be');
           this.cb.onToast('満月斬発動！ +2,400点');
@@ -838,9 +838,9 @@ export class CrimsonCrestGame {
       sound.playLightning();
       this.shake = Math.max(this.shake, 0.62);
       this.hitstop = 0.06;
-      this._spawnShockwave(center, 7.8, 0xc77dff, 0.45);
+      this._spawnShockwave(center, 9.4, 0xc77dff, 0.45);
       this._spawnShards(center, 0xc77dff, 16);
-      this._damageArea(center, 7.8, 120, 11.5, true);
+      this._damageArea(center, 9.4, 125, 11.5, true);
       this._addScore(10000, 'horde');
       this._emitFloatText(center, '鳴神掌 +10,000', '#cfa0ff');
       this.cb.onToast('雷神拳炸裂！ +10,000点');
@@ -1018,12 +1018,12 @@ export class CrimsonCrestGame {
       this._spawnSpiritOrb(e.pos, this.hp < this.maxHp * 0.72 && Math.random() < 0.55 ? 'heal' : 'fever');
     }
 
-    if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.25 + this.fireLv * 0.12)) {
+    if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.32 + this.fireLv * 0.14)) {
       sound.playExplosion();
-      this._spawnShockwave(e.pos, 4.6, 0xff5a2b, 0.32);
+      this._spawnShockwave(e.pos, 5.8, 0xff5a2b, 0.32);
       for (const other of [...this.enemies]) {
-        if (!other.dead && other.pos.distanceTo(e.pos) < 4.6) {
-          this._hitEnemy(other, 44 + this.fireLv * 14, 4.2, e.pos, true);
+        if (!other.dead && other.pos.distanceTo(e.pos) < 5.8) {
+          this._hitEnemy(other, 48 + this.fireLv * 16, 4.5, e.pos, true);
         }
       }
     }
@@ -1138,28 +1138,28 @@ export class CrimsonCrestGame {
   // --- HORDE SPAWNER ---
 
   _spawnSquad() {
-    if (this.enemies.length >= 52) return;
-    const baseAngle = Math.random() < 0.6
-      ? Math.PI + (Math.random() - 0.5) * 0.75
+    if (this.enemies.length >= 105) return;
+    const baseAngle = Math.random() < 0.55
+      ? Math.PI + (Math.random() - 0.5) * 1.15
       : Math.random() * Math.PI * 2;
-    const squadSize = this.waveTimer < 22 ? 8 : 6;
-    const includeArmored = this.waveTimer < 36 && Math.random() < 0.55;
-    const includeBomber = this.waveTimer < 30 && Math.random() < 0.5;
+    const squadSize = this.waveTimer < 25 ? 18 : 14;
+    const includeArmored = this.waveTimer < 40 && Math.random() < 0.65;
+    const includeBomber = this.waveTimer < 38 && Math.random() < 0.7;
 
-    for (let i = 0; i < squadSize && this.enemies.length < 56; i++) {
+    for (let i = 0; i < squadSize && this.enemies.length < 110; i++) {
       let type = 'soldier';
       if (i === 0 && includeArmored) type = 'armored';
-      else if (i === 1 && includeBomber) type = 'bomber';
-      else if (this.waveTimer < 40 && Math.random() < 0.24) type = 'runner';
+      else if ((i === 1 || i === 2) && includeBomber) type = 'bomber';
+      else if (this.waveTimer < 42 && Math.random() < 0.26) type = 'runner';
 
-      const jitterA = baseAngle + (Math.random() - 0.5) * 0.34;
-      const dist = ARENA_RADIUS - 1.5 - Math.random() * 2.4;
+      const jitterA = baseAngle + (Math.random() - 0.5) * 0.55;
+      const dist = ARENA_RADIUS - 1.2 - Math.random() * 4.0;
       this._spawnEnemy(type, Math.sin(jitterA) * dist, Math.cos(jitterA) * dist);
     }
   }
 
   _spawnEnemy(forcedType = null, forcedX = null, forcedZ = null) {
-    if (this.enemies.length >= 58) return;
+    if (this.enemies.length >= 112) return;
     const roll = Math.random();
     let type = forcedType || 'soldier';
     if (!forcedType) {
@@ -1187,12 +1187,12 @@ export class CrimsonCrestGame {
       type,
       mesh,
       pos,
-      radius: type === 'armored' ? 1.18 : 0.74,
-      hp: type === 'armored' ? 110 : type === 'runner' ? 34 : 46,
-      armor: type === 'armored' ? 70 : 0,
-      speed: type === 'runner' ? 7.0 : type === 'armored' ? 3.2 : 4.5,
-      damage: type === 'runner' ? 13 : type === 'armored' ? 17 : 10,
-      attackCd: 0.6,
+      radius: type === 'armored' ? 1.15 : 0.68,
+      hp: type === 'armored' ? 92 : type === 'runner' ? 24 : type === 'bomber' ? 28 : 30,
+      armor: type === 'armored' ? 58 : 0,
+      speed: type === 'runner' ? 6.8 : type === 'armored' ? 3.4 : 4.8 + Math.random() * 0.7,
+      damage: type === 'runner' ? 9 : type === 'armored' ? 13 : 7,
+      attackCd: 0.65,
       markedTimer: 0,
       flashTimer: 0,
       hitSquash: 0,
@@ -1448,7 +1448,7 @@ export class CrimsonCrestGame {
   _damagePlayer(dmg, cause) {
     if (this.invulnTimer > 0 || !this._isPlayable()) return;
     this.hp = Math.max(0, this.hp - dmg);
-    this.invulnTimer = 0.78;
+    this.invulnTimer = 0.88;
     this.shake = Math.max(this.shake, 0.52);
     sound.playPlayerHurt();
     this.cb.onRumble?.(0.8, 0.5, 180);
@@ -1799,6 +1799,7 @@ export class CrimsonCrestGame {
         sound.setBgmMode('horde');
         this._spawnSquad();
         this._spawnSquad();
+        this._spawnSquad();
       }
     }
   }
@@ -2061,7 +2062,7 @@ export class CrimsonCrestGame {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this._spawnSquad();
-        this.spawnTimer = this.waveTimer < 18 ? 1.55 : 2.15;
+        this.spawnTimer = this.waveTimer < 20 ? 1.05 : 1.35;
       }
 
       for (const e of this.enemies) {
@@ -2356,9 +2357,9 @@ export class CrimsonCrestGame {
         const dx = b.pos.x - a.pos.x;
         const dz = b.pos.z - a.pos.z;
         const d = Math.hypot(dx, dz);
-        const minD = a.radius + b.radius;
+        const minD = (a.radius + b.radius) * 0.78;
         if (d < minD && d > 0.0001) {
-          const half = (minD - d) * 0.45;
+          const half = (minD - d) * 0.42;
           const nx = dx / d;
           const nz = dz / d;
           a.pos.x -= nx * half;
