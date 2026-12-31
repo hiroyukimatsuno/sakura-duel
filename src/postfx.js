@@ -102,14 +102,14 @@ export class WatercolorPostFX {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
     this.composer = new EffectComposer(renderer);
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    this.composer.setPixelRatio(pr);
     this.composer.setSize(window.innerWidth, window.innerHeight);
 
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
     this.inkPass = new ShaderPass(WatercolorInkShader);
-    const pr = this.composer.getPixelRatio();
     this.inkPass.uniforms.uResolution.value.set(window.innerWidth * pr, window.innerHeight * pr);
     this.composer.addPass(this.inkPass);
   }
