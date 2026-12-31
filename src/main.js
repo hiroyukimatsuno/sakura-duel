@@ -292,8 +292,12 @@ const game = new CrimsonCrestGame(els.canvas, {
 
     const procs = [];
     if (h.armorBreak) procs.push('鎧破壊！ 追撃 ×2');
-    if (h.fireLv > 0) procs.push(`紅蓮・爆ぜ Lv.${h.fireLv}`);
-    if (h.lightningLv > 0) procs.push(`鳴神・連鎖 Lv.${h.lightningLv}`);
+    if (h.fireLv > 0) procs.push(`🔥 紅蓮・爆ぜ Lv.${h.fireLv}`);
+    if (h.lightningLv > 0) procs.push(`⚡ 鳴神・連鎖 Lv.${h.lightningLv}`);
+    if (h.shadowLv > 0) procs.push(`👤 分身残像斬り Lv.${h.shadowLv}`);
+    if (h.tornadoLv > 0) procs.push(`🌪️ 桜花竜巻 Lv.${h.tornadoLv}`);
+    if (h.thunderCloakLv > 0) procs.push(`🔮 雷神の衣 Lv.${h.thunderCloakLv}`);
+    if (h.soulDrainLv > 0) procs.push(`🌸 吸魂の陣 Lv.${h.soulDrainLv}`);
     els.hudProcs.innerHTML = procs.map((p) => `<div>${p}</div>`).join('');
     els.hudWeaponGauge.textContent = h.gauge || '';
 
@@ -567,13 +571,19 @@ function renderBlessingsModal() {
     btn.type = 'button';
     btn.className = `blessing-card${idx === blessingFocusIdx ? ' focused' : ''}`;
     btn.innerHTML = `
-      <span class="blessing-key">KEY ${idx + 1}</span>
+      <span class="blessing-key">${idx === blessingFocusIdx ? '▶ ' : ''}KEY ${idx + 1}</span>
       <div class="blessing-icon">${b.icon}</div>
       <div class="blessing-name">${b.name}</div>
       <div class="blessing-tag">${b.tag}</div>
       <div class="blessing-desc">${b.desc}</div>
     `;
-    btn.addEventListener('click', () => chooseBlessing(idx));
+    btn.addEventListener('mouseenter', () => {
+      if (blessingFocusIdx !== idx) {
+        blessingFocusIdx = idx;
+        renderBlessingsModal();
+      }
+    });
+    btn.addEventListener('click', () => chooseBlessing(idx, true));
     grid.appendChild(btn);
   });
 }
@@ -865,9 +875,26 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
 window.addEventListener('keydown', (e) => {
   setInputPromptMode(false);
   if (game.choosingBlessing && activeBlessingChoices.length > 0) {
-    if (e.code === 'Digit1') chooseBlessing(0);
-    else if (e.code === 'Digit2') chooseBlessing(1);
-    else if (e.code === 'Digit3') chooseBlessing(2);
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      e.preventDefault();
+      blessingFocusIdx = (blessingFocusIdx - 1 + activeBlessingChoices.length) % activeBlessingChoices.length;
+      sound.playUiClick();
+      renderBlessingsModal();
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      e.preventDefault();
+      blessingFocusIdx = (blessingFocusIdx + 1) % activeBlessingChoices.length;
+      sound.playUiClick();
+      renderBlessingsModal();
+    } else if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      chooseBlessing(blessingFocusIdx);
+    } else if (e.code === 'Digit1') {
+      chooseBlessing(0);
+    } else if (e.code === 'Digit2') {
+      chooseBlessing(1);
+    } else if (e.code === 'Digit3') {
+      chooseBlessing(2);
+    }
     return;
   }
   if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory') && document.activeElement?.tagName !== 'INPUT') {

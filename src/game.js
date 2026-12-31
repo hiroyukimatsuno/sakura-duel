@@ -270,6 +270,9 @@ export class CrimsonCrestGame {
     this.choosingBlessing = false;
     this.pendingBlessings = 0;
     this.blessingDelay = 0;
+    this.blessingsTaken = 0;
+    this.lastBlessingAt = -99;
+    this.waveAct = 1;
     this.slowMoTimer = 0;
     this.radialBlur = 0;
     if (this.thunderOrbsGroup) this.thunderOrbsGroup.visible = false;
@@ -480,6 +483,8 @@ export class CrimsonCrestGame {
       this._emitFloatText(this.pos, `${def.icon} ${def.name} 授与！`, '#ffe08a');
     }
     this.choosingBlessing = false;
+    this.blessingsTaken++;
+    this.lastBlessingAt = this.elapsedBattle;
     this.attackHeld = false;
     this.attackHoldTime = 0;
     this.attackBuffer = 0;
@@ -767,14 +772,14 @@ export class CrimsonCrestGame {
     this.cb.onRumble?.(0.55, 0.35, 130);
     this.shake = Math.max(this.shake, 0.4);
     const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
-    this._spawnShockwave(impactPos, 5.8, 0xff922b);
-    this._spawnGroundCrack(impactPos, 4.8);
+    this._spawnShockwave(impactPos, 5.6, 0xff922b);
+    this._spawnGroundCrack(impactPos, 4.6);
     this._spawnShards(impactPos, 0xffb703, 9);
-    const hits = this._damageArea(impactPos, 5.8, 52, 6.5, true);
-    if (hits >= 3) {
+    const hits = this._damageArea(impactPos, 5.6, 50, 6.5, true);
+    if (hits >= 6) {
       this._hammerAftershock(true);
     } else {
-      this.hammerLandingWindow = 0.48;
+      this.hammerLandingWindow = 0.52;
       this.cb.onToast('着地タイミング！ 今すぐ再タップで余波！');
     }
   }
@@ -786,27 +791,27 @@ export class CrimsonCrestGame {
     this.shake = Math.max(this.shake, 0.58);
     this.hitstop = 0.05;
     const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
-    this._spawnShockwave(impactPos, 9.0, 0xffd166, 0.42);
-    this._spawnGroundCrack(impactPos, 7.2);
+    this._spawnShockwave(impactPos, 8.6, 0xffd166, 0.42);
+    this._spawnGroundCrack(impactPos, 7.0);
     this._spawnShards(impactPos, 0xffd166, 14);
-    this._damageArea(impactPos, 9.0, 78, 9.5, true);
-    this._addScore(4000, 'horde');
-    this._emitFloatText(impactPos, '地鳴り余波 +4,000', '#ffd166');
-    this.cb.onToast(auto ? '大余波自動発動！ +4,000点' : '着地余波成功！ +4,000点');
+    this._damageArea(impactPos, 8.6, 72, 9.5, true);
+    this._addScore(2500, 'horde');
+    this._emitFloatText(impactPos, '地鳴り余波 +2,500', '#ffd166');
+    this.cb.onToast(auto ? '大余波自動発動！ +2,500点' : '着地余波成功！ +2,500点');
     this.cb.onScreenFlash?.('gold');
     this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.55);
   }
 
   _hammerHeavySlam() {
-    this.attackCooldown = 0.52;
+    this.attackCooldown = 0.5;
     this.hammerSlamTimer = 0.38;
     sound.playHammerSlam(true);
     this.shake = Math.max(this.shake, 0.52);
     const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.7, 0, Math.cos(this.facing) * 1.7));
-    this._spawnShockwave(impactPos, 6.4, 0xff6b2b, 0.38);
-    this._spawnGroundCrack(impactPos, 5.6);
+    this._spawnShockwave(impactPos, 6.6, 0xff6b2b, 0.38);
+    this._spawnGroundCrack(impactPos, 5.8);
     this._spawnShards(impactPos, 0xff7b24, 12);
-    this._damageArea(impactPos, 6.4, 76, 8.0, true);
+    this._damageArea(impactPos, 6.6, 84, 8.5, true);
   }
 
   _katanaStrike() {
@@ -823,8 +828,8 @@ export class CrimsonCrestGame {
 
     const center = this.pos.clone().addScaledVector(fwd, 1.85);
     const isThird = this.katanaStep === 3;
-    const radius = isThird ? 6.6 : 4.9;
-    const dmg = isThird ? 64 : 38;
+    const radius = isThird ? 6.8 : 5.0;
+    const dmg = isThird ? 72 : 42;
 
     this._spawnSlashArc(center, this.facing, radius, isThird ? 0xffd166 : 0x5ce1e6);
     const hits = this._damageArea(center, radius, dmg, isThird ? 5.2 : 2.6, isThird);
@@ -832,20 +837,20 @@ export class CrimsonCrestGame {
     if (hits > 0) {
       this.dodgeCooldown = Math.max(0, this.dodgeCooldown - 0.32);
       if (isThird) {
-        this._addScore(1200, 'horde');
+        this._addScore(1500, 'horde');
         this.katanaFullCombos++;
         if (this.katanaFullCombos >= 3) {
           this.katanaFullCombos = 0;
-          this._spawnShockwave(this.pos, 9.8, 0x90f1ef, 0.45);
+          this._spawnShockwave(this.pos, 10.0, 0x90f1ef, 0.45);
           this._spawnShards(this.pos, 0x90f1ef, 14);
-          this._damageArea(this.pos, 9.8, 105, 8.0, true);
-          this._addScore(2400, 'horde');
-          this._emitFloatText(this.pos, '満月桜斬 +2,400', '#f7a8be');
-          this.cb.onToast('満月斬発動！ +2,400点');
+          this._damageArea(this.pos, 10.0, 115, 8.2, true);
+          this._addScore(3500, 'horde');
+          this._emitFloatText(this.pos, '満月桜斬 +3,500', '#f7a8be');
+          this.cb.onToast('満月桜斬発動！ +3,500点');
           this.cb.onScreenFlash?.('cyan');
           this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.65);
         } else {
-          this.cb.onToast(`極・一閃！ +1,200点 (${this.katanaFullCombos}/3)`);
+          this.cb.onToast(`桜一閃！ +1,500点 (${this.katanaFullCombos}/3)`);
         }
       }
     }
@@ -854,34 +859,34 @@ export class CrimsonCrestGame {
   _bowChargedShot() {
     this.attackCooldown = 0.28;
     this.attackAnimTimer = 0.26;
-    this.bowRapidWindow = 1.5;
+    this.bowRapidWindow = 1.65;
     this.bowRapidCount = 0;
     sound.playBowShot(true);
-    this._fireProjectile(this.facing, 36, 52, true);
-    this.cb.onToast('貫通矢！ 続く2連タップで速射！');
+    this._fireProjectile(this.facing, 38, 64, true, 99);
+    this.cb.onToast('破魔矢！ 続く2連タップで連射滅却！');
   }
 
   _bowRapidShot() {
     this.attackCooldown = 0.16;
     this.attackAnimTimer = 0.18;
     sound.playBowShot(false);
-    [-0.14, 0, 0.14].forEach((offset) => {
-      this._fireProjectile(this.facing + offset, 32, 34, false);
+    [-0.18, 0, 0.18].forEach((offset) => {
+      this._fireProjectile(this.facing + offset, 34, 36, false, 2);
     });
     if (this.bowRapidWindow > 0) {
       this.bowRapidCount++;
       if (this.bowRapidCount === 2) {
         this.bowRapidWindow = 0;
         this._addScore(3600, 'horde');
-        this.cb.onToast('速射ボーナス！ +3,600点');
+        this.cb.onToast('連射滅却ボーナス！ +3,600点');
         this.cb.onScreenFlash?.('cyan');
       }
     }
   }
 
-  _fireProjectile(angle, speed, damage, piercing) {
+  _fireProjectile(angle, speed, damage, piercing, maxHits = 1) {
     const mesh = new THREE.Mesh(
-      new THREE.ConeGeometry(piercing ? 0.3 : 0.2, piercing ? 1.9 : 1.3, 5),
+      new THREE.ConeGeometry(piercing ? 0.34 : 0.22, piercing ? 2.0 : 1.35, 5),
       new THREE.MeshStandardMaterial({
         color: piercing ? 0xffd166 : 0x5ce1e6,
         emissive: piercing ? 0xffa94d : 0x24b4cc,
@@ -903,6 +908,7 @@ export class CrimsonCrestGame {
       speed,
       damage,
       piercing,
+      maxHits,
       life: 0.95,
       hitSet: new Set(),
     });
@@ -910,15 +916,15 @@ export class CrimsonCrestGame {
 
   _gauntletStrike() {
     this.gauntletStep = this.gauntletWindow > 0 ? (this.gauntletStep % 3) + 1 : 1;
-    this.gauntletWindow = 0.78;
-    this.attackCooldown = this.gauntletStep === 3 ? 0.32 : 0.15;
+    this.gauntletWindow = 0.82;
+    this.attackCooldown = this.gauntletStep === 3 ? 0.3 : 0.14;
     this.attackAnimTimer = 0.24;
 
     const fwd = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
-    this.pos.addScaledVector(fwd, 0.9);
+    this.pos.addScaledVector(fwd, 1.05);
     this._clampArena(this.pos);
 
-    const center = this.pos.clone().addScaledVector(fwd, 1.65);
+    const center = this.pos.clone().addScaledVector(fwd, 1.75);
 
     if (this.gauntletStep === 3 && this.gauntletChi >= 2) {
       this.gauntletChi = 0;
@@ -926,12 +932,12 @@ export class CrimsonCrestGame {
       sound.playLightning();
       this.shake = Math.max(this.shake, 0.62);
       this.hitstop = 0.06;
-      this._spawnShockwave(center, 9.4, 0xc77dff, 0.45);
+      this._spawnShockwave(center, 9.8, 0xc77dff, 0.45);
       this._spawnShards(center, 0xc77dff, 16);
-      this._damageArea(center, 9.4, 125, 11.5, true);
-      this._addScore(10000, 'horde');
-      this._emitFloatText(center, '鳴神掌 +10,000', '#cfa0ff');
-      this.cb.onToast('雷神拳炸裂！ +10,000点');
+      this._damageArea(center, 9.8, 130, 11.5, true);
+      this._addScore(6000, 'horde');
+      this._emitFloatText(center, '鳴神掌 +6,000', '#cfa0ff');
+      this.cb.onToast('鳴神掌炸裂！ +6,000点');
       this.cb.onScreenFlash?.('purple');
       this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.85);
       return;
@@ -939,16 +945,16 @@ export class CrimsonCrestGame {
 
     const isThird = this.gauntletStep === 3;
     sound.playGauntletPunch(isThird);
-    this._spawnShockwave(center, isThird ? 5.0 : 3.4, isThird ? 0xc77dff : 0xe6c07b, 0.26);
-    const hits = this._damageArea(center, isThird ? 5.0 : 3.8, isThird ? 58 : 34, isThird ? 8.8 : 5.8, isThird);
+    this._spawnShockwave(center, isThird ? 5.8 : 4.2, isThird ? 0xc77dff : 0xe6c07b, 0.26);
+    const hits = this._damageArea(center, isThird ? 5.8 : 4.5, isThird ? 68 : 40, isThird ? 8.8 : 5.8, isThird);
 
     if (hits >= 2 && this.gauntletChi < 2) {
       this.gauntletChi++;
-      this.cb.onToast(`闘気蓄積 ${'◆'.repeat(this.gauntletChi)}${'◇'.repeat(2 - this.gauntletChi)}`);
+      this.cb.onToast(`霊気蓄積 ${'◆'.repeat(this.gauntletChi)}${'◇'.repeat(2 - this.gauntletChi)}`);
     }
     if (isThird && hits > 0) {
-      this._addScore(1200, 'horde');
-      this.cb.onToast('百裂連打！ +1,200点');
+      this._addScore(1500, 'horde');
+      this.cb.onToast('百花連打！ +1,500点');
     }
   }
 
@@ -956,17 +962,18 @@ export class CrimsonCrestGame {
 
   _damageArea(center, radius, baseDamage, knockback, canBreakArmor) {
     let hitCount = 0;
+    const levelMult = 1 + (this.level - 1) * 0.06;
     const armorMult = this.armorBreakTimer > 0 ? 2 : 1;
     const dodgeMult = this.perfectDodgeBuff > 0 ? 1.8 : 1;
     const feverMult = this.feverTimer > 0 ? 1.45 : 1;
-    const dmg = baseDamage * armorMult * dodgeMult * feverMult;
+    const dmg = baseDamage * levelMult * armorMult * dodgeMult * feverMult;
     this.attackCounter++;
 
     // Blessing: 分身残像斬り (Shadow Clone delayed follow-up strike!)
     if (this.shadowLv > 0 && !this._isShadowCall) {
       const sCenter = center.clone();
-      const sRad = radius * (0.9 + this.shadowLv * 0.12);
-      const sDmg = Math.round(baseDamage * (0.55 + this.shadowLv * 0.15));
+      const sRad = radius * (0.95 + this.shadowLv * 0.14);
+      const sDmg = Math.round(baseDamage * (0.65 + this.shadowLv * 0.2));
       setTimeout(() => {
         if (!this._isPlayable() || this.paused || this.choosingBlessing) return;
         this._isShadowCall = true;
@@ -1126,22 +1133,22 @@ export class CrimsonCrestGame {
       this._spawnSpiritOrb(e.pos, this.hp < this.maxHp * 0.72 && Math.random() < 0.55 ? 'heal' : 'fever');
     }
 
-    if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.32 + this.fireLv * 0.14)) {
+    if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.48 + this.fireLv * 0.18)) {
       sound.playExplosion();
-      this._spawnShockwave(e.pos, 5.8, 0xff5a2b, 0.32);
+      this._spawnShockwave(e.pos, 6.2, 0xff5a2b, 0.32);
       for (const other of [...this.enemies]) {
-        if (!other.dead && other.pos.distanceTo(e.pos) < 5.8) {
-          this._hitEnemy(other, 48 + this.fireLv * 16, 4.5, e.pos, true);
+        if (!other.dead && other.pos.distanceTo(e.pos) < 6.2) {
+          this._hitEnemy(other, 58 + this.fireLv * 20, 4.5, e.pos, true);
         }
       }
     }
 
-    if (this.lightningLv > 0 && Math.random() < 0.28 + this.lightningLv * 0.1) {
-      const nearest = this.enemies.find((o) => !o.dead && o.pos.distanceTo(e.pos) < 7.0);
+    if (this.lightningLv > 0 && Math.random() < 0.42 + this.lightningLv * 0.15) {
+      const nearest = this.enemies.find((o) => !o.dead && o.pos.distanceTo(e.pos) < 7.8);
       if (nearest) {
         sound.playLightning();
         this._spawnLightningBeam(e.pos, nearest.pos);
-        this._hitEnemy(nearest, 40 + this.lightningLv * 12, 1.5, e.pos, false);
+        this._hitEnemy(nearest, 52 + this.lightningLv * 18, 1.5, e.pos, false);
       }
     }
 
@@ -1150,10 +1157,10 @@ export class CrimsonCrestGame {
     this.comboTimer = 3.4;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
-    if (this.soulDrainLv > 0 && this.kills % 15 === 0) {
-      this.hp = Math.min(this.maxHp, this.hp + 12 * this.soulDrainLv);
-      this._addFever(18);
-      this._emitFloatText(this.pos, `吸魂 +${12 * this.soulDrainLv} HP`, '#74e39a');
+    if (this.soulDrainLv > 0 && this.kills % 12 === 0) {
+      this.hp = Math.min(this.maxHp, this.hp + 15 * this.soulDrainLv);
+      this._addFever(22);
+      this._emitFloatText(this.pos, `吸魂 +${15 * this.soulDrainLv} HP`, '#74e39a');
     }
 
     const now = performance.now();
@@ -1175,17 +1182,19 @@ export class CrimsonCrestGame {
     }
 
     this.xp += e.type === 'armored' ? 3 : 1;
-    const needed = 18 + (this.level - 1) * 22;
+    const needed = 36 + (this.level - 1) * 38;
     if (this.xp >= needed) {
       this.xp -= needed;
       this.level++;
       sound.playLevelUp();
-      if (this.cb.onShowBlessings && this.state === 'horde') {
+      this.hp = Math.min(this.maxHp, this.hp + 8);
+      const isBlessingMilestone = (this.level === 2 || this.level === 4) && this.blessingsTaken + this.pendingBlessings < 2;
+      if (this.cb.onShowBlessings && this.state === 'horde' && isBlessingMilestone) {
         this.pendingBlessings++;
-        this.blessingDelay = Math.max(this.blessingDelay, 0.3);
+        this.blessingDelay = Math.max(this.blessingDelay, 0.32);
         this._emitFloatText(this.pos, `段位 ${this.level}！ 御神託降臨`, '#ffe08a');
       } else {
-        this.fireLv++;
+        this._emitFloatText(this.pos, `段位 ${this.level}！ 威力UP・体力+8`, '#ffe08a');
       }
     }
   }
@@ -1305,22 +1314,29 @@ export class CrimsonCrestGame {
     }
   }
 
-  // --- HORDE SPAWNER ---
+  // --- HORDE SPAWNER (3-Act Escalating Wave Design) ---
 
   _spawnSquad() {
     if (this.enemies.length >= 105) return;
     const baseAngle = Math.random() < 0.55
       ? Math.PI + (Math.random() - 0.5) * 1.15
       : Math.random() * Math.PI * 2;
-    const squadSize = this.waveTimer < 25 ? 18 : 14;
-    const includeArmored = this.waveTimer < 40 && Math.random() < 0.65;
-    const includeBomber = this.waveTimer < 38 && Math.random() < 0.7;
+    const act = this.waveTimer > 30 ? 1 : this.waveTimer > 15 ? 2 : 3;
+    const squadSize = act === 1 ? 14 : act === 2 ? 17 : 21;
 
     for (let i = 0; i < squadSize && this.enemies.length < 110; i++) {
       let type = 'soldier';
-      if (i === 0 && includeArmored) type = 'armored';
-      else if ((i === 1 || i === 2) && includeBomber) type = 'bomber';
-      else if (this.waveTimer < 42 && Math.random() < 0.26) type = 'runner';
+      if (act === 1) {
+        if (this.waveTimer < 38 && i < 3) type = 'runner';
+      } else if (act === 2) {
+        if (i === 0) type = 'armored';
+        else if (i === 1 || i === 2) type = 'bomber';
+        else if (i < 6) type = 'runner';
+      } else {
+        if (i < 2) type = 'armored';
+        else if (i < 5) type = 'bomber';
+        else if (i < 10) type = 'runner';
+      }
 
       const jitterA = baseAngle + (Math.random() - 0.5) * 0.55;
       const dist = ARENA_RADIUS - 1.2 - Math.random() * 4.0;
@@ -1358,8 +1374,8 @@ export class CrimsonCrestGame {
       mesh,
       pos,
       radius: type === 'armored' ? 1.15 : 0.68,
-      hp: type === 'armored' ? 92 : type === 'runner' ? 24 : type === 'bomber' ? 28 : 30,
-      armor: type === 'armored' ? 58 : 0,
+      hp: type === 'armored' ? 88 : type === 'runner' ? 22 : type === 'bomber' ? 24 : 26,
+      armor: type === 'armored' ? 52 : 0,
       speed: type === 'runner' ? 6.8 : type === 'armored' ? 3.4 : 4.8 + Math.random() * 0.7,
       damage: type === 'runner' ? 9 : type === 'armored' ? 13 : 7,
       attackCd: 0.65,
@@ -1378,6 +1394,13 @@ export class CrimsonCrestGame {
   _enterBossPhase(bossDef) {
     this.pendingBlessings = 0;
     this.blessingDelay = 0;
+    if (this.mode === 'arena' && this.hp < this.maxHp) {
+      const heal = Math.min(30, this.maxHp - this.hp);
+      if (heal > 0) {
+        this.hp += heal;
+        this._emitFloatText(this.pos, `結界回復 +${heal} HP`, '#74e39a');
+      }
+    }
     if (this.enemies.length > 0) {
       const bonus = this.enemies.length * 200;
       this._addScore(bonus, 'horde');
@@ -1408,11 +1431,12 @@ export class CrimsonCrestGame {
       hitFlash: 0,
       hitRecoil: 0,
       knockVel: new THREE.Vector3(),
-      leftPartHp: Math.round(bossDef.hp * 0.28),
-      rightPartHp: Math.round(bossDef.hp * 0.28),
+      leftPartHp: Math.round(bossDef.hp * 0.26),
+      rightPartHp: Math.round(bossDef.hp * 0.26),
       leftBroken: false,
       rightBroken: false,
-      hazardCd: 3.6,
+      enraged: false,
+      hazardCd: 4.0,
     };
     mesh.root.position.y = 8.5;
 
@@ -1623,6 +1647,15 @@ export class CrimsonCrestGame {
 
   _damagePlayer(dmg, cause) {
     if (this.invulnTimer > 0 || !this._isPlayable()) return;
+    if (this.mode === 'practice') {
+      this.hp = Math.max(1, this.hp - dmg);
+      this.invulnTimer = 0.88;
+      this.shake = Math.max(this.shake, 0.4);
+      sound.playPlayerHurt();
+      this.cb.onScreenFlash?.('red');
+      if (this.hp === 1) this.cb.onToast('稽古中：体力は尽きない！ 予兆を見極めよう');
+      return;
+    }
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnTimer = 0.88;
     this.shake = Math.max(this.shake, 0.52);
@@ -2037,6 +2070,7 @@ export class CrimsonCrestGame {
       this.pendingBlessings > 0 &&
       !this.choosingBlessing &&
       this.blessingDelay <= 0 &&
+      this.elapsedBattle - this.lastBlessingAt >= 12 &&
       !this.hammerLeaping &&
       this.vy === 0 &&
       this.hero.bodyGroup.position.y <= 0.18 &&
@@ -2271,14 +2305,15 @@ export class CrimsonCrestGame {
 
       let remove = p.life <= 0 || Math.hypot(p.pos.x, p.pos.z) > ARENA_RADIUS + 1;
       for (const e of [...this.enemies]) {
-        if (!e.dead && !p.hitSet.has(e) && p.pos.distanceTo(e.pos) < e.radius + 0.95) {
+        const hitRad = p.piercing ? 1.35 : 0.95;
+        if (!e.dead && !p.hitSet.has(e) && p.pos.distanceTo(e.pos) < e.radius + hitRad) {
           p.hitSet.add(e);
           if (p.piercing) {
             e.markedTimer = 1.65;
             this._spawnShockwave(e.pos, 1.9, 0xffd166, 0.2);
           }
           this._hitEnemy(e, p.damage, 2.2, p.pos, p.piercing);
-          if (!p.piercing) {
+          if (!p.piercing && p.hitSet.size >= (p.maxHits || 1)) {
             remove = true;
             break;
           }
@@ -2296,14 +2331,28 @@ export class CrimsonCrestGame {
       }
     }
 
-    // Horde phase logic
+    // Horde phase logic (3-Act Escalating Pacing)
     if (this.state === 'horde') {
       this.waveTimer -= dt;
+      if (this.waveAct === 1 && this.waveTimer <= 30) {
+        this.waveAct = 2;
+        sound.playLevelUp();
+        this.cb.onToast('🔥 第二陣 — 大鎧武者・提灯鬼 参戦！');
+        this.cb.onScreenFlash?.('gold');
+      } else if (this.waveAct === 2 && this.waveTimer <= 15) {
+        this.waveAct = 3;
+        sound.playBossRoar();
+        this.cb.onToast('⚡ 最終波 — 百鬼夜行 総力戦！');
+        this.cb.onScreenFlash?.('purple');
+      }
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         this._spawnSquad();
-        this.spawnTimer = this.waveTimer < 20 ? 1.05 : 1.35;
+        this.spawnTimer = this.waveAct === 3 ? 0.95 : this.waveAct === 2 ? 1.22 : 1.42;
       }
+
+      let activeWindups = 0;
+      for (const e of this.enemies) if (e.windupTimer > 0) activeWindups++;
 
       for (const e of this.enemies) {
         if (e.knockVel && e.knockVel.lengthSq() > 0.04) {
@@ -2369,8 +2418,9 @@ export class CrimsonCrestGame {
             if (e.mesh.bodyGroup) e.mesh.bodyGroup.rotation.x = 0.14;
           } else {
             e.attackCd -= dt;
-            if (e.attackCd <= 0) {
-              e.windupTimer = 0.38; // Fair telegraph window so player can dodge or counter!
+            if (e.attackCd <= 0 && activeWindups < 3) {
+              activeWindups++;
+              e.windupTimer = 0.45; // Fair, readable telegraph window for Perfect Dodge!
               this._spawnShockwave(e.pos, 1.85, 0xff4d4f, 0.34);
             }
           }
@@ -2533,11 +2583,19 @@ export class CrimsonCrestGame {
 
     const recoilJitter = b.hitRecoil > 0 ? Math.sin(this.time * 65) * b.hitRecoil * 0.22 : 0;
 
+    if (!b.enraged && b.hp <= b.maxHp * 0.5) {
+      b.enraged = true;
+      sound.playBossRoar();
+      this.shake = Math.max(this.shake, 0.55);
+      this.cb.onToast(`🔥 ${b.def.name} が本気を出した！`);
+      this.cb.onScreenFlash?.('red');
+    }
+
     if (b.state === 'idle') {
       b.stateTimer -= dt;
       b.hazardCd -= dt;
       if (b.hazardCd <= 0) {
-        b.hazardCd = 5.2;
+        b.hazardCd = b.enraged ? 4.4 : 5.5;
         this._spawnBossSignatureHazard();
       }
       if (dist > 6.2) {
@@ -2593,7 +2651,7 @@ export class CrimsonCrestGame {
       b.mesh.leftArm.rotation.x = 0.65;
       if (b.stateTimer <= 0) {
         b.state = 'idle';
-        b.stateTimer = 1.1;
+        b.stateTimer = b.enraged ? 0.92 : 1.15;
       }
     }
   }
@@ -2769,6 +2827,10 @@ export class CrimsonCrestGame {
       armorBreak: this.armorBreakTimer > 0,
       fireLv: this.fireLv,
       lightningLv: this.lightningLv,
+      shadowLv: this.shadowLv,
+      tornadoLv: this.tornadoLv,
+      thunderCloakLv: this.thunderCloakLv,
+      soulDrainLv: this.soulDrainLv,
       feverGauge: Math.floor(this.feverGauge),
       feverActive: this.feverTimer > 0,
       feverPct: this.feverTimer > 0 ? (this.feverTimer / 7.2) * 100 : this.feverGauge,
