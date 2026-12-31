@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 const WatercolorInkShader = {
@@ -39,22 +38,31 @@ const WatercolorInkShader = {
       vec2 uv = vUv;
       vec2 texel = 1.0 / uResolution;
 
-      // Dynamic Radial Impact Zoom-Blur (for huge hits, part breaks, purple finishers!)
+      // Base sample (+ optional dynamic radial impact zoom-blur on huge hits/finishers)
       vec3 col = texture2D(tDiffuse, uv).rgb;
       if (uRadialBlur > 0.002) {
-        vec2 dir = (uv - vec2(0.5)) * uRadialBlur * 0.032;
-        vec3 acc = col * 0.4;
+        vec2 dir = (uv - vec2(0.5)) * uRadialBlur * 0.026;
+        vec3 acc = col * 0.42;
         acc += texture2D(tDiffuse, uv - dir * 1.0).rgb * 0.24;
-        acc += texture2D(tDiffuse, uv - dir * 2.0).rgb * 0.18;
-        acc += texture2D(tDiffuse, uv - dir * 3.0).rgb * 0.12;
+        acc += texture2D(tDiffuse, uv - dir * 2.0).rgb * 0.17;
+        acc += texture2D(tDiffuse, uv - dir * 3.0).rgb * 0.11;
         acc += texture2D(tDiffuse, uv - dir * 4.0).rgb * 0.06;
-        // Subtle chromatic impact edge split
-        float rShift = texture2D(tDiffuse, uv + dir * 0.6).r;
-        float bShift = texture2D(tDiffuse, uv - dir * 0.6).b;
-        col = mix(acc, vec3(rShift, acc.g, bShift), 0.35);
+        float rShift = texture2D(tDiffuse, uv + dir * 0.45).r;
+        float bShift = texture2D(tDiffuse, uv - dir * 0.45).b;
+        col = mix(acc, vec3(rShift, acc.g, bShift), 0.28);
       }
 
-      // Subtle Sumi-e Ink Edge Accentuation (Sobel luminance gradient)
+      // Clean local bright-pass glow (soft warm bloom on lanterns, sparks, sakura fever, zero ghosting!)
+      vec2 bOff = texel * 3.5;
+      vec3 b1 = texture2D(tDiffuse, uv + vec2( bOff.x,  bOff.y)).rgb;
+      vec3 b2 = texture2D(tDiffuse, uv + vec2(-bOff.x,  bOff.y)).rgb;
+      vec3 b3 = texture2D(tDiffuse, uv + vec2( bOff.x, -bOff.y)).rgb;
+      vec3 b4 = texture2D(tDiffuse, uv + vec2(-bOff.x, -bOff.y)).rgb;
+      vec3 avgBright = (b1 + b2 + b3 + b4) * 0.25;
+      float brightMask = smoothstep(0.72, 1.0, luma(avgBright));
+      col += avgBright * brightMask * 0.24;
+
+      // Crisp Sumi-e Ink Edge Accentuation (Sobel luminance gradient)
       float tl = luma(texture2D(tDiffuse, uv + vec2(-texel.x,  texel.y)).rgb);
       float t  = luma(texture2D(tDiffuse, uv + vec2(0.0,       texel.y)).rgb);
       float tr = luma(texture2D(tDiffuse, uv + vec2( texel.x,  texel.y)).rgb);
@@ -66,13 +74,13 @@ const WatercolorInkShader = {
 
       float gx = -tl - 2.0 * l - bl + tr + 2.0 * r + br;
       float gy = -tl - 2.0 * t - tr + bl + 2.0 * b + br;
-      float edge = smoothstep(0.18, 0.58, sqrt(gx * gx + gy * gy));
-      col = mix(col, vec3(0.13, 0.10, 0.19), edge * 0.28);
+      float edge = smoothstep(0.2, 0.6, sqrt(gx * gx + gy * gy));
+      col = mix(col, vec3(0.14, 0.10, 0.20), edge * 0.24);
 
-      // Subtle organic Washi watercolor paper grain & warm pigment grading
-      float paper = (hash(floor(uv * uResolution * 0.5)) - 0.5) * 0.026;
-      col += vec3(paper, paper * 0.92, paper * 0.85);
-      col *= vec3(1.03, 1.0, 0.97); // Warm ivory-parchment tint
+      // Subtle organic Washi watercolor paper grain & warm parchment color grade
+      float paper = (hash(floor(uv * uResolution * 0.5)) - 0.5) * 0.022;
+      col += vec3(paper, paper * 0.92, paper * 0.86);
+      col *= vec3(1.025, 1.0, 0.975);
 
       // Sakura Fever radiant rim glow
       float dist = length(uv - vec2(0.5));
@@ -81,9 +89,9 @@ const WatercolorInkShader = {
         col += vec3(0.36, 0.14, 0.22) * rim;
       }
 
-      // Soft twilight vignette
-      float vig = smoothstep(0.95, 0.42, dist);
-      col *= mix(0.84, 1.0, vig);
+      // Gentle twilight vignette
+      float vig = smoothstep(0.96, 0.44, dist);
+      col *= mix(0.86, 1.0, vig);
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -94,27 +102,23 @@ export class WatercolorPostFX {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
     this.composer = new EffectComposer(renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
 
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.26, // gentle luminous bloom on lanterns, sakura fever, lightning & impact sparks
-      0.55,
-      0.78
-    );
-    this.composer.addPass(this.bloomPass);
-
     this.inkPass = new ShaderPass(WatercolorInkShader);
-    this.inkPass.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
+    const pr = this.composer.getPixelRatio();
+    this.inkPass.uniforms.uResolution.value.set(window.innerWidth * pr, window.innerHeight * pr);
     this.composer.addPass(this.inkPass);
   }
 
   resize(w, h) {
+    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
-    this.inkPass.uniforms.uResolution.value.set(w, h);
+    this.inkPass.uniforms.uResolution.value.set(w * pr, h * pr);
   }
 
   render(time, radialBlur, fever) {
