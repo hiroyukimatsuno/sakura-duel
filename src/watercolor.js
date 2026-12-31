@@ -739,6 +739,81 @@ export function createTelegraphDiscTexture() {
   return tex;
 }
 
+function createToriiPlaqueTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#221c2e';
+  ctx.fillRect(0, 0, 128, 192);
+  ctx.strokeStyle = '#ebc686';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 112, 176);
+
+  ctx.fillStyle = '#ffe08a';
+  ctx.font = 'bold 54px "Shippori Mincho", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('桜', 64, 68);
+  ctx.fillText('夜', 64, 130);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMoonbeamTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, 'rgba(255, 244, 214, 0.24)');
+  g.addColorStop(0.55, 'rgba(247, 196, 216, 0.1)');
+  g.addColorStop(1, 'rgba(247, 196, 216, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 256);
+
+  const hMask = ctx.createLinearGradient(0, 0, 128, 0);
+  hMask.addColorStop(0, 'rgba(0,0,0,0)');
+  hMask.addColorStop(0.5, 'rgba(0,0,0,1)');
+  hMask.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = hMask;
+  ctx.fillRect(0, 0, 128, 256);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createShrineMistTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = 256;
+  const cy = 256;
+  ctx.clearRect(0, 0, size, size);
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
+    const r = 200 + Math.sin(i * 2.3) * 18;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    const g = ctx.createRadialGradient(x, y, 8, x, y, 68);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(255, 232, 240, 0.18)' : 'rgba(210, 200, 235, 0.16)');
+    g.addColorStop(1, 'rgba(255, 232, 240, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, 68, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createChochinTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -1042,7 +1117,10 @@ export function buildShrineStage(scene) {
     torii.add(tip);
   });
 
-  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.95, 0.34), wcMat(0x241f30));
+  const plaque = new THREE.Mesh(
+    new THREE.BoxGeometry(1.45, 1.95, 0.34),
+    wcMat(0xffffff, { map: createToriiPlaqueTexture() })
+  );
   plaque.position.set(0, 9.15, 0.25);
   torii.add(plaque);
 
@@ -1157,6 +1235,68 @@ export function buildShrineStage(scene) {
   }
   group.add(fireflies);
 
+  // Soft Twilight Moonbeam Light Shafts slanting down through the Torii & Sakura!
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: createMoonbeamTexture(),
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const beams = [];
+  [
+    { x: -3.2, y: 8.5, z: -14.5, rz: 0.18, s: 1.1 },
+    { x: 0.6, y: 9.2, z: -16.0, rz: 0.14, s: 1.35 },
+    { x: 4.5, y: 8.2, z: -13.5, rz: 0.2, s: 0.95 },
+  ].forEach((b, idx) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(5.5 * b.s, 17), beamMat);
+    m.position.set(b.x, b.y, b.z);
+    m.rotation.z = b.rz;
+    group.add(m);
+    beams.push({ mesh: m, phase: idx * 1.4 });
+  });
+
+  // Slowly drifting Watercolor Mountain Mist Ring around the shrine perimeter
+  const mistRing = new THREE.Mesh(
+    new THREE.PlaneGeometry((ARENA_RADIUS + 4.5) * 2, (ARENA_RADIUS + 4.5) * 2),
+    new THREE.MeshBasicMaterial({
+      map: createShrineMistTexture(),
+      transparent: true,
+      opacity: 0.7,
+      depthWrite: false,
+    })
+  );
+  mistRing.rotation.x = -Math.PI / 2;
+  mistRing.position.y = 0.22;
+  group.add(mistRing);
+
+  // Festive String Lantern Garlands (1 InstancedMesh = 1 draw call!) along the shrine veranda eaves
+  const garlandCount = 36;
+  const garlandMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.28, 7, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffd28a }),
+    garlandCount
+  );
+  let gPlaced = 0;
+  for (let i = 0; i < garlandCount; i++) {
+    const a = (i / garlandCount) * Math.PI * 2;
+    if (Math.cos(a) > 0.35 || (Math.abs(Math.sin(a)) < 0.26 && Math.cos(a) < -0.8)) continue;
+    const gr = ARENA_RADIUS + 4.6;
+    const sag = Math.abs(Math.sin(i * 1.5)) * 0.45;
+    dummy.position.set(Math.sin(a) * gr, 5.15 - sag, Math.cos(a) * gr);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.95, 1.25, 0.95);
+    dummy.updateMatrix();
+    garlandMesh.setMatrixAt(gPlaced, dummy.matrix);
+    garlandMesh.setColorAt(gPlaced, new THREE.Color(i % 2 === 0 ? 0xff9e6b : 0xffe4a3));
+    gPlaced++;
+  }
+  garlandMesh.count = gPlaced;
+  garlandMesh.instanceMatrix.needsUpdate = true;
+  if (garlandMesh.instanceColor) garlandMesh.instanceColor.needsUpdate = true;
+  group.add(garlandMesh);
+
   scene.add(group);
 
   return {
@@ -1175,6 +1315,10 @@ export function buildShrineStage(scene) {
       }
       for (const s of shides) {
         s.mesh.rotation.z = Math.sin(time * 3.4 + s.phase) * 0.14;
+      }
+      mistRing.rotation.z = time * 0.035;
+      for (const b of beams) {
+        b.mesh.material.opacity = 0.58 + Math.sin(time * 0.9 + b.phase) * 0.14;
       }
 
       const amp = 0.09 + this.cheerBoost * 0.44;
