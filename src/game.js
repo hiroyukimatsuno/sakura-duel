@@ -357,6 +357,7 @@ export class CrimsonCrestGame {
       sound.playHammerSlam(big);
       this.attackAnimTimer = 0.36;
       this.vy = big ? 4.5 : 8.5;
+      this.titleJumping = true;
       this._spawnShockwave(origin, big ? 5.2 : 3.4, big ? 0xffa94d : 0xf7a8be);
       this._spawnShards(origin, big ? 0xffd166 : 0xe86842, big ? 10 : 5);
       this.cb.onTestStrikeFeedback(big ? 2 : 1, big ? '地鳴り余波！ +4,000点' : '着地で再タップ！');
@@ -1935,15 +1936,16 @@ export class CrimsonCrestGame {
   }
 
   _updateTitle(dt) {
-    if (this.vy !== 0 || this.hero.bodyGroup.position.y > 0) {
+    if (this.titleJumping) {
       this.hero.bodyGroup.position.y += this.vy * dt;
       this.vy -= 28 * dt;
       if (this.hero.bodyGroup.position.y <= 0) {
         this.hero.bodyGroup.position.y = 0;
         this.vy = 0;
+        this.titleJumping = false;
       }
     } else {
-      this.hero.bodyGroup.position.y = Math.sin(this.time * 2.8) * 0.06;
+      this.hero.bodyGroup.position.y = (Math.sin(this.time * 2.4) * 0.5 + 0.5) * 0.05;
     }
     this.hero.cloakSlot.rotation.x = 0.16 + Math.sin(this.time * 3.5) * 0.08;
     this.hero.bodyGroup.rotation.set(0, 0, 0);
