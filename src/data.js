@@ -191,6 +191,51 @@ export const CLOAKS = [
   },
 ];
 
+export const BLESSINGS = [
+  {
+    id: 'fire',
+    name: '紅蓮・爆ぜ',
+    icon: '🔥',
+    tag: '連鎖爆発',
+    desc: '撃破した妖が紅蓮の爆風を起こし、周囲を巻き込んで大連鎖！',
+  },
+  {
+    id: 'lightning',
+    name: '鳴神・連鎖',
+    icon: '⚡',
+    tag: '紫電連鎖',
+    desc: '撃破時に周囲の妖へ紫電が飛び移り、遠距離まで一気に薙ぎ払う！',
+  },
+  {
+    id: 'shadow',
+    name: '分身残像斬り',
+    icon: '👤',
+    tag: '影追撃',
+    desc: '攻撃の直後、墨絵の分身が同じ場所へ追撃の一閃を叩き込む！',
+  },
+  {
+    id: 'tornado',
+    name: '桜花竜巻',
+    icon: '🌪️',
+    tag: '竜巻召喚',
+    desc: '3回攻撃するたびに、周囲の妖を吹き飛ばす桜の竜巻を発生！',
+  },
+  {
+    id: 'thunder_cloak',
+    name: '雷神の衣',
+    icon: '🔮',
+    tag: '自動迎撃',
+    desc: '主人公の周囲を回る雷玉を纏い、近づく妖を自動で撃ち落とす！',
+  },
+  {
+    id: 'soul_drain',
+    name: '吸魂の陣',
+    icon: '🌸',
+    tag: '回復＆桜花',
+    desc: '15体撃破ごとに体力+12＆桜花ゲージ+18%回復し、霊玉を広範囲吸収！',
+  },
+];
+
 export const DEFAULT_LEADERBOARD = [
   { name: '桜夜の剣客', weapon: '桜名刀', score: 112400, kills: 164, max1s: 45, comment: '満月桜斬と紫二段打ちが爽快！' },
   { name: '鬼斬り源太', weapon: '鬼金棒', score: 94600, kills: 142, max1s: 52, comment: '着地余波で密集編隊を一掃するのが最高' },

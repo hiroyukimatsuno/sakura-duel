@@ -9,7 +9,9 @@ import {
   buildSpiritFoxMesh,
 } from './meshes.js';
 import { getBrushSlashTexture, getGroundCrackTexture } from './watercolor.js';
-import { BOSSES } from './data.js';
+import { WatercolorPostFX } from './postfx.js';
+import { WeaponRibbonTrail } from './trail.js';
+import { BOSSES, BLESSINGS } from './data.js';
 import { sound } from './audio.js';
 
 export class CrimsonCrestGame {
@@ -34,6 +36,26 @@ export class CrimsonCrestGame {
     this.colosseum = buildColosseum(this.scene);
     this.hero = buildHero();
     this.scene.add(this.hero.root);
+
+    this.postFX = new WatercolorPostFX(this.renderer, this.scene, this.camera);
+    this.weaponTrail = new WeaponRibbonTrail(this.scene, 14);
+    this.radialBlur = 0;
+    this.slowMoTimer = 0;
+    this.choosingBlessing = false;
+
+    // Orbiting Thunder Cloak orbs (visible when thunder_cloak blessing is active!)
+    this.thunderOrbsGroup = new THREE.Group();
+    this.thunderOrbsGroup.visible = false;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.32, 0),
+        new THREE.MeshBasicMaterial({ color: 0x9cf0ee, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending })
+      );
+      orb.position.set(Math.cos(a) * 2.4, 1.15, Math.sin(a) * 2.4);
+      this.thunderOrbsGroup.add(orb);
+    }
+    this.scene.add(this.thunderOrbsGroup);
 
     this.telegraphVis = buildTelegraphVisuals();
     this.scene.add(this.telegraphVis.group);
@@ -93,6 +115,7 @@ export class CrimsonCrestGame {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.postFX.resize(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', this._onResize);
 
@@ -238,6 +261,17 @@ export class CrimsonCrestGame {
     this.level = 1;
     this.fireLv = 0;
     this.lightningLv = 0;
+    this.shadowLv = 0;
+    this.tornadoLv = 0;
+    this.thunderCloakLv = 0;
+    this.soulDrainLv = 0;
+    this.attackCounter = 0;
+    this.thunderTick = 0;
+    this.choosingBlessing = false;
+    this.slowMoTimer = 0;
+    this.radialBlur = 0;
+    if (this.thunderOrbsGroup) this.thunderOrbsGroup.visible = false;
+    if (this.weaponTrail) this.weaponTrail.clear();
     this.armorBreakTimer = 0;
 
     this.combo = 0;
@@ -291,6 +325,27 @@ export class CrimsonCrestGame {
     this.facing = 0.28;
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
+
+    // Update Real-Time 3D Weapon Ribbon Trail!
+    const isSwinging = this.attackAnimTimer > 0 || this.hammerLeaping || this.hammerSlamTimer > 0.12;
+    const trailCol = this.feverTimer > 0 ? 0xffd166 : this.selectedWeapon === 'katana' ? 0xf7a8be : this.selectedWeapon === 'bow' ? 0x7cd8d6 : this.selectedWeapon === 'gauntlet' ? 0xcfa0ff : 0xff922b;
+    this.weaponTrail.update(this.hero.weaponPivot, isSwinging, trailCol);
+
+    // Update Orbiting Thunder Cloak Blessing!
+    if (this.thunderCloakLv > 0) {
+      this.thunderOrbsGroup.visible = true;
+      this.thunderOrbsGroup.position.copy(this.pos);
+      this.thunderOrbsGroup.rotation.y += dt * 4.5;
+      this.thunderTick -= dt;
+      if (this.thunderTick <= 0) {
+        this.thunderTick = 0.28;
+        for (const e of [...this.enemies]) {
+          if (!e.dead && e.pos.distanceTo(this.pos) < 3.1) {
+            this._hitEnemy(e, 24 + this.thunderCloakLv * 14, 3.0, this.pos, false);
+          }
+        }
+      }
+    }
     this.hero.bodyGroup.position.y = 0;
     this.hero.runeRing.visible = false;
     this.hero.pointer.visible = false;
@@ -370,6 +425,27 @@ export class CrimsonCrestGame {
     this.facing = Math.PI;
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
+
+    // Update Real-Time 3D Weapon Ribbon Trail!
+    const isSwinging = this.attackAnimTimer > 0 || this.hammerLeaping || this.hammerSlamTimer > 0.12;
+    const trailCol = this.feverTimer > 0 ? 0xffd166 : this.selectedWeapon === 'katana' ? 0xf7a8be : this.selectedWeapon === 'bow' ? 0x7cd8d6 : this.selectedWeapon === 'gauntlet' ? 0xcfa0ff : 0xff922b;
+    this.weaponTrail.update(this.hero.weaponPivot, isSwinging, trailCol);
+
+    // Update Orbiting Thunder Cloak Blessing!
+    if (this.thunderCloakLv > 0) {
+      this.thunderOrbsGroup.visible = true;
+      this.thunderOrbsGroup.position.copy(this.pos);
+      this.thunderOrbsGroup.rotation.y += dt * 4.5;
+      this.thunderTick -= dt;
+      if (this.thunderTick <= 0) {
+        this.thunderTick = 0.28;
+        for (const e of [...this.enemies]) {
+          if (!e.dead && e.pos.distanceTo(this.pos) < 3.1) {
+            this._hitEnemy(e, 24 + this.thunderCloakLv * 14, 3.0, this.pos, false);
+          }
+        }
+      }
+    }
     this.hero.runeRing.visible = true;
     this.hero.pointer.visible = true;
     this.hero.chargeRing.visible = false;
@@ -403,8 +479,27 @@ export class CrimsonCrestGame {
     this.telegraphVis.group.visible = false;
   }
 
+  applyBlessing(id) {
+    if (id === 'fire') this.fireLv++;
+    else if (id === 'lightning') this.lightningLv++;
+    else if (id === 'shadow') this.shadowLv++;
+    else if (id === 'tornado') this.tornadoLv++;
+    else if (id === 'thunder_cloak') {
+      this.thunderCloakLv++;
+      this.thunderOrbsGroup.visible = true;
+    } else if (id === 'soul_drain') {
+      this.soulDrainLv++;
+    }
+    const def = BLESSINGS.find((b) => b.id === id);
+    if (def) {
+      sound.playCounterSuccess(false);
+      this._spawnShockwave(this.pos, 6.2, 0xffd166, 0.4);
+      this._emitFloatText(this.pos, `${def.icon} ${def.name} 授与！`, '#ffe08a');
+    }
+    this.choosingBlessing = false;
+  }
   togglePause(force) {
-    if (this.state === 'title' || this.state === 'gameover' || this.state === 'victory') return;
+    if (this.state === 'title' || this.state === 'gameover' || this.state === 'victory' || this.choosingBlessing) return;
     this.paused = force !== undefined ? force : !this.paused;
     this.cb.onPauseChange(this.paused);
   }
@@ -442,6 +537,7 @@ export class CrimsonCrestGame {
     sound.playLevelUp();
     this.hitstop = 0.06;
     this.shake = 0.65;
+    this.radialBlur = 0.95;
     this._spawnShockwave(this.pos, 9.5, 0xf7a8be, 0.5);
     this._spawnShockwave(this.pos, 7.0, 0xffd166, 0.4);
     this._spawnShards(this.pos, 0xf7a8be, 18);
@@ -872,6 +968,26 @@ export class CrimsonCrestGame {
     const dodgeMult = this.perfectDodgeBuff > 0 ? 1.8 : 1;
     const feverMult = this.feverTimer > 0 ? 1.45 : 1;
     const dmg = baseDamage * armorMult * dodgeMult * feverMult;
+    this.attackCounter++;
+
+    // Blessing: 分身残像斬り (Shadow Clone delayed follow-up strike!)
+    if (this.shadowLv > 0 && !this._isShadowCall) {
+      const sCenter = center.clone();
+      const sRad = radius * (0.9 + this.shadowLv * 0.12);
+      const sDmg = Math.round(baseDamage * (0.55 + this.shadowLv * 0.15));
+      setTimeout(() => {
+        if (!this._isPlayable() || this.paused || this.choosingBlessing) return;
+        this._isShadowCall = true;
+        this._spawnSlashArc(sCenter, this.facing + 0.5, sRad, 0xcfa0ff);
+        this._damageArea(sCenter, sRad, sDmg, knockback * 0.6, false);
+        this._isShadowCall = false;
+      }, 150);
+    }
+
+    // Blessing: 桜花竜巻 (Every 3rd strike summons a whirling 3D Sakura Tornado!)
+    if (this.tornadoLv > 0 && !this._isShadowCall && this.attackCounter % 3 === 0) {
+      this._spawnPlayerTornado(center);
+    }
     if (this.feverTimer > 0) {
       this._spawnShockwave(center, radius * 1.25, 0xf7a8be, 0.25);
     }
@@ -1042,6 +1158,12 @@ export class CrimsonCrestGame {
     this.comboTimer = 3.4;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
 
+    if (this.soulDrainLv > 0 && this.kills % 15 === 0) {
+      this.hp = Math.min(this.maxHp, this.hp + 12 * this.soulDrainLv);
+      this._addFever(18);
+      this._emitFloatText(this.pos, `吸魂 +${12 * this.soulDrainLv} HP`, '#74e39a');
+    }
+
     const now = performance.now();
     this.recentKillTimestamps.push(now);
     while (this.recentKillTimestamps.length && now - this.recentKillTimestamps[0] > 1000) {
@@ -1061,18 +1183,18 @@ export class CrimsonCrestGame {
     }
 
     this.xp += e.type === 'armored' ? 3 : 1;
-    const needed = 12 + (this.level - 1) * 14;
+    const needed = 18 + (this.level - 1) * 22;
     if (this.xp >= needed) {
       this.xp -= needed;
       this.level++;
-      if (this.level % 2 === 0) {
-        this.fireLv++;
-        this.cb.onToast(`Lv.${this.level}！ 炎・爆発 Lv.${this.fireLv} 習得！`);
-      } else {
-        this.lightningLv++;
-        this.cb.onToast(`Lv.${this.level}！ 雷・連鎖 Lv.${this.lightningLv} 習得！`);
-      }
       sound.playLevelUp();
+      if (this.cb.onShowBlessings && this.state === 'horde') {
+        const pool = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
+        this.choosingBlessing = true;
+        this.cb.onShowBlessings(pool, this.level);
+      } else {
+        this.fireLv++;
+      }
     }
   }
 
@@ -1104,11 +1226,35 @@ export class CrimsonCrestGame {
     this.orbs.push({ kind, mesh, pos: pos.clone(), life: 10, phase: Math.random() * 6 });
   }
 
+  _spawnPlayerTornado(pos) {
+    const mesh = new THREE.Mesh(
+      new THREE.ConeGeometry(2.1, 4.6, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xf7a8be, transparent: true, opacity: 0.65, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    mesh.rotation.x = Math.PI;
+    mesh.position.set(pos.x, 2.3, pos.z);
+    this.vfxGroup.add(mesh);
+    const dir = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+    this.bossHazards.push({ type: 'player_tornado', slashable: false, mesh, pos: pos.clone(), dir, life: 2.0, tick: 0 });
+  }
+
   _spawnBossSignatureHazard() {
     if (!this.boss || this.boss.hp <= 0) return;
     const t = this.boss.def.type;
-    if (t === 'fox') {
-      // 3 Drifting Azure Foxfire Orbs (slashable for +1,000!)
+    if (t === 'oni') {
+      // 大鬼・酒呑童子: Expanding flaming shockwave ring!
+      const p = this.boss.pos.clone();
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(1.8, 2.7, 32),
+        new THREE.MeshBasicMaterial({ color: 0xff6b2b, side: THREE.DoubleSide, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(p.x, 0.14, p.z);
+      this.vfxGroup.add(mesh);
+      this.bossHazards.push({ type: 'firewave', slashable: false, mesh, pos: p, radius: 2.2, life: 2.0, dmg: 16 });
+      sound.playExplosion();
+      this.cb.onToast('🔥 鬼火衝撃波！ 回避で飛び越えろ！');
+    } else if (t === 'fox') {
       for (let i = -1; i <= 1; i++) {
         const mesh = new THREE.Mesh(
           new THREE.SphereGeometry(0.52, 8, 8),
@@ -1120,18 +1266,50 @@ export class CrimsonCrestGame {
         this.bossHazards.push({ type: 'foxfire', slashable: true, mesh, pos: start, life: 4.5, dmg: 14 });
       }
       this.cb.onToast('蒼狐火出現！ 斬り払って +1,000点！');
-    } else if (t === 'mukade' || t === 'orochi') {
-      // Molten lava ring or storm lightning pool at hero's current spot!
-      const isLava = t === 'mukade';
+    } else if (t === 'tengu') {
+      // 大天狗・鞍馬: 2 Spinning Wind Tornadoes!
+      [-1, 1].forEach((side) => {
+        const mesh = new THREE.Mesh(
+          new THREE.ConeGeometry(1.4, 4.4, 10, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xd8f5ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        mesh.rotation.x = Math.PI;
+        const start = this.boss.pos.clone().add(new THREE.Vector3(side * 2.4, 0, 1.5));
+        mesh.position.set(start.x, 2.2, start.z);
+        this.vfxGroup.add(mesh);
+        const dir = this.pos.clone().sub(start).setY(0).normalize();
+        this.bossHazards.push({ type: 'boss_tornado', slashable: false, mesh, pos: start, dir, life: 3.2, dmg: 15 });
+      });
+      this.cb.onToast('🌪️ 鞍馬の旋風！ 竜巻を避けろ！');
+    } else if (t === 'mukade') {
       const p = this.pos.clone();
       const mesh = new THREE.Mesh(
-        new THREE.CircleGeometry(2.6, 24),
-        new THREE.MeshBasicMaterial({ color: isLava ? 0xff5a24 : 0xb57aff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+        new THREE.CircleGeometry(2.7, 24),
+        new THREE.MeshBasicMaterial({ color: 0xff5a24, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
       );
       mesh.rotation.x = -Math.PI / 2;
       mesh.position.set(p.x, 0.045, p.z);
       this.vfxGroup.add(mesh);
-      this.bossHazards.push({ type: 'pool', slashable: false, mesh, pos: p, life: 3.0, armTimer: 0.65, dmg: 16 });
+      this.bossHazards.push({ type: 'pool', slashable: false, mesh, pos: p, life: 3.2, armTimer: 0.65, dmg: 16 });
+      this.cb.onToast('🌋 熔岩噴火！ 赤い池から離れろ！');
+    } else if (t === 'orochi') {
+      // 黒冠の八岐大蛇: 3 parallel purple storm beams from its 3 dragon heads!
+      const toH = this.pos.clone().sub(this.boss.pos).setY(0).normalize();
+      const angle = Math.atan2(toH.x, toH.z);
+      [-2.2, 0, 2.2].forEach((offset) => {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.9, 0.35, 18),
+          new THREE.MeshBasicMaterial({ color: 0xcfa0ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        const perp = new THREE.Vector3(Math.cos(angle), 0, -Math.sin(angle));
+        const origin = this.boss.pos.clone().addScaledVector(perp, offset).addScaledVector(toH, 9.5);
+        mesh.position.set(origin.x, 0.6, origin.z);
+        mesh.rotation.y = angle;
+        this.vfxGroup.add(mesh);
+        this.bossHazards.push({ type: 'beam', slashable: false, mesh, origin, angle, life: 1.4, armTimer: 0.6, dmg: 18 });
+      });
+      sound.playLightning();
+      this.cb.onToast('⚡ 三頭紫電龍息！ 隙間へ退避！');
     }
   }
 
@@ -1322,6 +1500,8 @@ export class CrimsonCrestGame {
     this.cb.onRumble?.(kind === 'purple' ? 0.95 : 0.7, 0.6, kind === 'purple' ? 260 : 170);
     this.shake = Math.max(this.shake, kind === 'purple' ? 0.85 : 0.55);
     this.hitstop = kind === 'purple' ? 0.095 : 0.055;
+    this.radialBlur = kind === 'purple' ? 1.0 : 0.65;
+    if (kind === 'purple') this.slowMoTimer = 0.28;
 
     // Physical Dash-In Counter! Hero lunges right up to the Boss's chest leaving afterimages & slams directly into the Boss!
     if (kind === 'cyan' || kind === 'purple') {
@@ -1399,6 +1579,8 @@ export class CrimsonCrestGame {
         this._emitFloatText(this.boss.pos, '左部位破壊！ ×2.2追撃！', '#ffe08a');
         this.cb.onToast('💥 左部位破壊！ +5,000点（大ダウン中 2.2倍ダメージ！）');
         this.cb.onScreenFlash?.('gold');
+        this.radialBlur = 0.9;
+        this.slowMoTimer = 0.25;
       }
     } else if (!this.boss.rightBroken) {
       this.boss.rightPartHp -= finalDmg;
@@ -1679,19 +1861,24 @@ export class CrimsonCrestGame {
     let dt = Math.min(0.05, (now - this._lastFrame) / 1000);
     this._lastFrame = now;
 
-    if (this.paused) {
-      this.renderer.render(this.scene, this.camera);
+    if (this.paused || this.choosingBlessing) {
+      this._renderScene();
       return;
     }
 
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+      dt *= 0.32;
+    }
+    this.radialBlur = Math.max(0, this.radialBlur - dt * 3.2);
+
     if (this.hitstop > 0) {
       this.hitstop -= dt;
-      // Keep camera micro-shake alive during impact freeze-frame for crunchy feel!
       if (this.shake > 0) {
         this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.25;
         this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.25;
       }
-      this.renderer.render(this.scene, this.camera);
+      this._renderScene();
       return;
     }
 
@@ -1708,7 +1895,16 @@ export class CrimsonCrestGame {
     }
 
     this._updateCamera(dt);
-    this.renderer.render(this.scene, this.camera);
+    this._renderScene();
+  }
+
+  _renderScene() {
+    if (this.liteMode || !this.postFX) {
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      const feverVal = this.feverTimer > 0 ? Math.min(1, this.feverTimer / 1.2) : 0;
+      this.postFX.render(this.time, this.radialBlur, feverVal);
+    }
   }
 
   _updateTitle(dt) {
@@ -1955,6 +2151,27 @@ export class CrimsonCrestGame {
 
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
+
+    // Update Real-Time 3D Weapon Ribbon Trail!
+    const isSwinging = this.attackAnimTimer > 0 || this.hammerLeaping || this.hammerSlamTimer > 0.12;
+    const trailCol = this.feverTimer > 0 ? 0xffd166 : this.selectedWeapon === 'katana' ? 0xf7a8be : this.selectedWeapon === 'bow' ? 0x7cd8d6 : this.selectedWeapon === 'gauntlet' ? 0xcfa0ff : 0xff922b;
+    this.weaponTrail.update(this.hero.weaponPivot, isSwinging, trailCol);
+
+    // Update Orbiting Thunder Cloak Blessing!
+    if (this.thunderCloakLv > 0) {
+      this.thunderOrbsGroup.visible = true;
+      this.thunderOrbsGroup.position.copy(this.pos);
+      this.thunderOrbsGroup.rotation.y += dt * 4.5;
+      this.thunderTick -= dt;
+      if (this.thunderTick <= 0) {
+        this.thunderTick = 0.28;
+        for (const e of [...this.enemies]) {
+          if (!e.dead && e.pos.distanceTo(this.pos) < 3.1) {
+            this._hitEnemy(e, 24 + this.thunderCloakLv * 14, 3.0, this.pos, false);
+          }
+        }
+      }
+    }
     this.hero.cloakSlot.rotation.x = 0.16 + speedRatio * 0.35 + Math.sin(this.time * 10) * 0.08;
     if (this.hero.ponytail) {
       this.hero.ponytail.rotation.x = speedRatio * 0.45 + Math.sin(this.time * 9) * 0.1;
@@ -2153,8 +2370,9 @@ export class CrimsonCrestGame {
       o.mesh.position.y = 0.85 + Math.sin(this.time * 5 + o.phase) * 0.22;
       const toHero = this.pos.clone().sub(o.pos).setY(0);
       const d = toHero.length();
-      if (d < 5.0 && d > 0.05) {
-        o.pos.addScaledVector(toHero.divideScalar(d), 14 * dt);
+      const pullRadius = this.soulDrainLv > 0 ? 9.5 : 5.0;
+      if (d < pullRadius && d > 0.05) {
+        o.pos.addScaledVector(toHero.divideScalar(d), 15 * dt);
         o.mesh.position.x = o.pos.x;
         o.mesh.position.z = o.pos.z;
       }
@@ -2190,6 +2408,47 @@ export class CrimsonCrestGame {
           this.vfxGroup.remove(hz.mesh);
           this.bossHazards.splice(i, 1);
           continue;
+        }
+      } else if (hz.type === 'firewave') {
+        hz.radius += 9.5 * dt;
+        const s = hz.radius / 2.2;
+        hz.mesh.scale.setScalar(s);
+        hz.mesh.material.opacity = Math.max(0, (hz.life / 2.0) * 0.85);
+        const distH = this.pos.distanceTo(hz.pos);
+        if (Math.abs(distH - hz.radius) < 1.0 && this.dodgeTimer <= 0 && !this.hammerLeaping) {
+          this._damagePlayer(hz.dmg, '鬼火衝撃波に呑まれた。');
+        }
+      } else if (hz.type === 'boss_tornado') {
+        hz.pos.addScaledVector(hz.dir, 6.5 * dt);
+        hz.mesh.position.set(hz.pos.x, 2.2, hz.pos.z);
+        hz.mesh.rotation.y += dt * 12;
+        if (this.pos.distanceTo(hz.pos) < 1.9 && this.dodgeTimer <= 0) {
+          this._damagePlayer(hz.dmg, '鞍馬の旋風に巻き込まれた。');
+        }
+      } else if (hz.type === 'beam') {
+        hz.armTimer -= dt;
+        hz.mesh.material.opacity = hz.armTimer > 0 ? 0.25 : 0.88;
+        if (hz.armTimer <= 0) {
+          // Check distance to beam centerline
+          const rel = this.pos.clone().sub(hz.origin);
+          const perp = Math.abs(rel.x * Math.cos(hz.angle) - rel.z * Math.sin(hz.angle));
+          const along = Math.abs(rel.x * Math.sin(hz.angle) + rel.z * Math.cos(hz.angle));
+          if (perp < 1.05 && along < 9.0 && this.dodgeTimer <= 0) {
+            this._damagePlayer(hz.dmg, '八岐大蛇の紫電龍息を受けた。');
+          }
+        }
+      } else if (hz.type === 'player_tornado') {
+        hz.pos.addScaledVector(hz.dir, 7.2 * dt);
+        hz.mesh.position.set(hz.pos.x, 2.3, hz.pos.z);
+        hz.mesh.rotation.y += dt * 14;
+        hz.tick -= dt;
+        if (hz.tick <= 0) {
+          hz.tick = 0.2;
+          for (const e of [...this.enemies]) {
+            if (!e.dead && e.pos.distanceTo(hz.pos) < 3.4) {
+              this._hitEnemy(e, 26 + this.tornadoLv * 12, 4.0, hz.pos, false);
+            }
+          }
         }
       } else if (hz.type === 'pool') {
         hz.armTimer -= dt;

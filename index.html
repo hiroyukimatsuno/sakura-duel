@@ -228,12 +228,24 @@
       <!-- Records / Leaderboard -->
       <div id="modal-records" class="modal-card hidden">
         <div class="modal-head">
-          <h3>戦績絵巻・番付</h3>
+          <h3>戦績絵巻・全国オンライン番付</h3>
           <button class="modal-close" data-close type="button">✕</button>
         </div>
         <div class="modal-body">
           <div id="records-summary" class="records-summary"></div>
+          <div id="leaderboard-status" class="muted-note"></div>
           <div id="leaderboard-list" class="leaderboard-list"></div>
+        </div>
+      </div>
+
+      <!-- Roguelite Shrine Blessings (御神託 3択) -->
+      <div id="modal-blessings" class="modal-card blessing-modal hidden">
+        <div class="modal-head">
+          <h3 id="blessing-title">⛩ 御神託 — 段位上昇！ 力を選べ</h3>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">1〜3キー または クリック（コントローラーは十字キー＋A）で1つ選択</p>
+          <div id="blessing-grid" class="blessing-grid"></div>
         </div>
       </div>
 

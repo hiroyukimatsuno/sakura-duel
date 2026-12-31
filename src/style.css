@@ -208,6 +208,77 @@ html, body, #app {
   margin-bottom: 10px;
 }
 
+.blessing-modal {
+  width: min(680px, 100%);
+}
+
+.blessing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.blessing-card {
+  background: linear-gradient(180deg, rgba(44, 34, 58, 0.94) 0%, rgba(24, 20, 34, 0.96) 100%);
+  border: 1.5px solid rgba(235, 198, 134, 0.5);
+  border-radius: 12px;
+  padding: 16px 14px;
+  color: var(--cream);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.blessing-card:hover,
+.blessing-card.focused {
+  transform: translateY(-4px);
+  border-color: var(--sakura);
+  box-shadow: 0 10px 28px rgba(247, 168, 190, 0.32);
+}
+
+.blessing-key {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--gold);
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  padding: 2px 9px;
+}
+
+.blessing-icon {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.blessing-name {
+  font-family: 'Shippori Mincho', serif;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.blessing-tag {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--sakura);
+}
+
+.blessing-desc {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #e4dce8;
+}
+
+@media (max-width: 680px) {
+  .blessing-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Title Right Floating Washi-Ink Card */
 .weapon-card {
   position: fixed;

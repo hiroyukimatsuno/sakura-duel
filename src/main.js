@@ -125,6 +125,7 @@ const els = {
     fox: $('modal-fox'),
     duel: $('modal-duel'),
     records: $('modal-records'),
+    blessings: $('modal-blessings'),
     settings: $('modal-settings'),
     pause: $('modal-pause'),
     result: $('modal-result'),
@@ -136,6 +137,8 @@ let lastRunConfig = { mode: 'arena', bossIndex: 0 };
 let multiKillTimer = null;
 let flashTimer = null;
 let gamepadMgr = null;
+let activeBlessingChoices = [];
+let blessingFocusIdx = 0;
 
 function setInputPromptMode(isGamepad) {
   const atkKey = $('keycap-attack-key');
@@ -261,6 +264,13 @@ const game = new CrimsonCrestGame(els.canvas, {
   },
   onPollGamepad(ctx) {
     gamepadMgr?.poll(ctx);
+  },
+  onShowBlessings(choices, level) {
+    activeBlessingChoices = choices;
+    blessingFocusIdx = 0;
+    $('blessing-title').textContent = `⛩ 御神託 — 段位 ${level}！ 力を選べ`;
+    renderBlessingsModal();
+    openModal('blessings');
   },
   onHudUpdate(h) {
     els.hudHpText.textContent = `${h.hp} / ${h.maxHp}`;
@@ -546,28 +556,76 @@ function renderDuelModal() {
   });
 }
 
-function renderRecordsModal() {
+function renderBlessingsModal() {
+  const grid = $('blessing-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  activeBlessingChoices.forEach((b, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `blessing-card${idx === blessingFocusIdx ? ' focused' : ''}`;
+    btn.innerHTML = `
+      <span class="blessing-key">KEY ${idx + 1}</span>
+      <div class="blessing-icon">${b.icon}</div>
+      <div class="blessing-name">${b.name}</div>
+      <div class="blessing-tag">${b.tag}</div>
+      <div class="blessing-desc">${b.desc}</div>
+    `;
+    btn.addEventListener('click', () => chooseBlessing(idx));
+    grid.appendChild(btn);
+  });
+}
+
+function chooseBlessing(idx) {
+  const chosen = activeBlessingChoices[idx];
+  if (!chosen) return;
+  activeBlessingChoices = [];
+  closeModals();
+  game.applyBlessing(chosen.id);
+}
+
+async function renderRecordsModal() {
   $('records-summary').innerHTML = `
     <div class="stat-pill"><div class="stat-pill-label">自己ベスト</div><div class="stat-pill-val">${save.bestScore.toLocaleString()}点</div></div>
     <div class="stat-pill"><div class="stat-pill-label">1秒最多撃破</div><div class="stat-pill-val">${save.best1s}体</div></div>
     <div class="stat-pill"><div class="stat-pill-label">総挑戦回数</div><div class="stat-pill-val">${save.totalRuns}戦</div></div>
   `;
+  const statusEl = $('leaderboard-status');
   const lb = $('leaderboard-list');
-  const sorted = [...save.leaderboard].sort((a, b) => b.score - a.score).slice(0, 8);
-  lb.innerHTML = sorted
-    .map(
-      (r, idx) => `
-      <div class="lb-row">
-        <div class="lb-rank">${idx + 1}位</div>
-        <div class="lb-main">
-          <div><strong>${escapeHtml(r.name)}</strong> <span class="muted-note">(${escapeHtml(r.weapon)})</span></div>
-          ${r.comment ? `<div class="lb-comment">${escapeHtml(r.comment)}</div>` : ''}
+  const renderRows = (rows) => {
+    const sorted = [...rows].sort((a, b) => b.score - a.score).slice(0, 12);
+    lb.innerHTML = sorted
+      .map(
+        (r, idx) => `
+        <div class="lb-row">
+          <div class="lb-rank">${idx + 1}位</div>
+          <div class="lb-main">
+            <div><strong>${escapeHtml(r.name)}</strong> <span class="muted-note">(${escapeHtml(r.weapon)}${r.rank ? `・${escapeHtml(r.rank)}` : ''})</span></div>
+            ${r.comment ? `<div class="lb-comment">${escapeHtml(r.comment)}</div>` : ''}
+          </div>
+          <div class="lb-score">${Number(r.score || 0).toLocaleString()}点</div>
         </div>
-        <div class="lb-score">${r.score.toLocaleString()}点</div>
-      </div>
-    `
-    )
-    .join('');
+      `
+      )
+      .join('');
+  };
+
+  renderRows(save.leaderboard);
+  if (statusEl) statusEl.textContent = '🌐 全国オンライン番付を取得中…';
+  try {
+    const res = await fetch('/api/leaderboard');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.entries) && data.entries.length > 0) {
+        renderRows(data.entries);
+        if (statusEl) statusEl.textContent = `🌐 全国オンライン番付（最新 ${data.entries.length} 件）`;
+        return;
+      }
+    }
+  } catch {
+    // offline or local dev without worker
+  }
+  if (statusEl) statusEl.textContent = '📜 ローカル番付を表示中';
 }
 
 function showResultModal(res, unlocks) {
@@ -761,21 +819,34 @@ $('btn-result-title').addEventListener('click', () => {
   game.returnToTitle();
 });
 
-$('btn-save-record').addEventListener('click', () => {
+$('btn-save-record').addEventListener('click', async () => {
   if (!lastResult) return;
-  const name = $('input-player-name').value.trim() || '名もなき闘士';
+  const name = $('input-player-name').value.trim() || '名もなき剣士';
   const comment = $('input-player-comment').value.trim();
-  save.leaderboard.push({
+  const rank = $('result-rank-stamp')?.textContent || '優';
+  const entry = {
     name,
     weapon: WEAPONS[lastResult.weapon].name,
     score: lastResult.totalScore,
     kills: lastResult.kills,
     max1s: lastResult.max1s,
+    rank,
     comment,
-  });
+  };
+  save.leaderboard.push(entry);
   persistSave();
   $('btn-save-record').disabled = true;
-  $('btn-save-record').textContent = '保存済み ✓';
+  $('btn-save-record').textContent = '送信中…';
+  try {
+    const resp = await fetch('/api/leaderboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(entry),
+    });
+    $('btn-save-record').textContent = resp.ok ? '全国番付に保存 ✓' : 'ローカル保存 ✓';
+  } catch {
+    $('btn-save-record').textContent = 'ローカル保存 ✓';
+  }
   sound.playUiClick();
 });
 
@@ -790,6 +861,12 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
 // Keyboard & Pointer Controls
 window.addEventListener('keydown', (e) => {
   setInputPromptMode(false);
+  if (game.choosingBlessing && activeBlessingChoices.length > 0) {
+    if (e.code === 'Digit1') chooseBlessing(0);
+    else if (e.code === 'Digit2') chooseBlessing(1);
+    else if (e.code === 'Digit3') chooseBlessing(2);
+    return;
+  }
   if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory') && document.activeElement?.tagName !== 'INPUT') {
     $('btn-retry').click();
     return;
@@ -906,6 +983,12 @@ gamepadMgr = new GamepadManager({
   },
   onMenuNav(dir) {
     setInputPromptMode(true);
+    if (game.choosingBlessing && activeBlessingChoices.length > 0) {
+      blessingFocusIdx = (blessingFocusIdx + dir + activeBlessingChoices.length) % activeBlessingChoices.length;
+      sound.playUiClick();
+      renderBlessingsModal();
+      return;
+    }
     if (game.state === 'title' && els.modalBackdrop.classList.contains('hidden')) {
       const idx = WEAPON_ORDER.indexOf(save.selectedWeapon);
       const next = WEAPON_ORDER[(idx + dir + WEAPON_ORDER.length) % WEAPON_ORDER.length];
@@ -924,6 +1007,10 @@ gamepadMgr = new GamepadManager({
   },
   onMenuConfirm() {
     setInputPromptMode(true);
+    if (game.choosingBlessing && activeBlessingChoices.length > 0) {
+      chooseBlessing(blessingFocusIdx);
+      return;
+    }
     if (game.paused) {
       game.togglePause(false);
     } else if (game.state === 'gameover' || game.state === 'victory') {
