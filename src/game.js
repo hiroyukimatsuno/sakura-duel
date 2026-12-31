@@ -52,6 +52,8 @@ export class CrimsonCrestGame {
     this.enemies = [];
 
     this.projectiles = [];
+    this.orbs = [];
+    this.bossHazards = [];
     this.boss = null;
 
     // Settings
@@ -249,6 +251,10 @@ export class CrimsonCrestGame {
     this.elapsedBattle = 0;
     this.goldFinisherUsed = false;
     this.perfectDodgeBuff = 0;
+    this.perfectDodgeCount = 0;
+    this.partsBrokenCount = 0;
+    this.feverGauge = 0;
+    this.feverTimer = 0;
     this.stepPuffTimer = 0;
   }
 
@@ -385,6 +391,10 @@ export class CrimsonCrestGame {
     this.enemies = [];
     for (const p of this.projectiles) this.vfxGroup.remove(p.mesh);
     this.projectiles = [];
+    for (const o of this.orbs) this.vfxGroup.remove(o.mesh);
+    this.orbs = [];
+    for (const h of this.bossHazards) this.vfxGroup.remove(h.mesh);
+    this.bossHazards = [];
     if (this.boss) {
       this.scene.remove(this.boss.mesh.root);
       this.boss = null;
@@ -418,6 +428,27 @@ export class CrimsonCrestGame {
       this.cb.onKeyVisual('dodge', true);
       this.triggerDodge();
     }
+    if ((code === 'KeyE' || code === 'KeyQ') && this._isPlayable()) {
+      this.triggerFever();
+    }
+  }
+
+  triggerFever() {
+    if (!this._isPlayable() || this.feverTimer > 0 || this.feverGauge < 100) return;
+    this.feverGauge = 0;
+    this.feverTimer = 7.2;
+    sound.playCounterSuccess(true);
+    sound.playLevelUp();
+    this.hitstop = 0.06;
+    this.shake = 0.65;
+    this._spawnShockwave(this.pos, 9.5, 0xf7a8be, 0.5);
+    this._spawnShockwave(this.pos, 7.0, 0xffd166, 0.4);
+    this._spawnShards(this.pos, 0xf7a8be, 18);
+    this._emitFloatText(this.pos, '🌸 桜花乱舞 発動！', '#ffd98a');
+    this.cb.onToast('🌸 桜花乱舞！ 速度UP＆全攻撃衝撃波＆得点+×2！');
+    this.cb.onScreenFlash?.('purple');
+    this.cb.onRumble?.(0.9, 0.7, 260);
+    this.colosseum.cheerBoost = 1;
   }
 
   onKeyUp(code) {
@@ -520,6 +551,8 @@ export class CrimsonCrestGame {
     const windingEnemy = this.enemies.find((e) => !e.dead && e.windupTimer > 0 && e.pos.distanceTo(this.pos) < 4.5);
     if (windingEnemy) {
       this.perfectDodgeBuff = 3.5;
+      this.perfectDodgeCount++;
+      this._addFever(18);
       this._addScore(800, 'horde');
       sound.playPerfectDodge();
       this.hitstop = 0.045;
@@ -829,10 +862,29 @@ export class CrimsonCrestGame {
     let hitCount = 0;
     const armorMult = this.armorBreakTimer > 0 ? 2 : 1;
     const dodgeMult = this.perfectDodgeBuff > 0 ? 1.8 : 1;
-    const dmg = baseDamage * armorMult * dodgeMult;
+    const feverMult = this.feverTimer > 0 ? 1.45 : 1;
+    const dmg = baseDamage * armorMult * dodgeMult * feverMult;
+    if (this.feverTimer > 0) {
+      this._spawnShockwave(center, radius * 1.25, 0xf7a8be, 0.25);
+    }
     if (this.perfectDodgeBuff > 0) {
       this.perfectDodgeBuff = 0;
       this._spawnShockwave(center, radius * 1.1, 0xffd166, 0.28);
+    }
+
+    // Slash away boss foxfire hazard orbs for bonus points!
+    for (let i = this.bossHazards.length - 1; i >= 0; i--) {
+      const hz = this.bossHazards[i];
+      if (hz.slashable && hz.pos.distanceTo(center) <= radius + 1.2) {
+        this.vfxGroup.remove(hz.mesh);
+        this.bossHazards.splice(i, 1);
+        this._addScore(1000, 'boss');
+        this._addFever(12);
+        this._spawnImpactFlash(hz.pos, 0x7cd8d6, false);
+        this._emitFloatText(hz.pos, '狐火斬り +1,000', '#7cd8d6');
+        sound.playHit(true, false);
+        hitCount++;
+      }
     }
 
     for (const e of [...this.enemies]) {
@@ -891,6 +943,7 @@ export class CrimsonCrestGame {
         e.armor = 0;
         if (e.mesh.armorShell) e.mesh.armorShell.visible = false;
         this.armorBreakTimer = 4.4;
+        this._addFever(22);
         sound.playArmorBreak();
         this._spawnShockwave(e.pos, 4.2, 0x5ce1e6, 0.32);
         this._spawnShards(e.pos, 0x5ce1e6, 12);
@@ -948,8 +1001,14 @@ export class CrimsonCrestGame {
     });
 
     sound.playHit(true);
+    this._addFever(4);
     this._spawnHitBurst(e.pos, e.type === 'bomber' ? 0xe86842 : 0xf7a8be);
     this._spawnShards(e.pos, e.type === 'armored' ? 0x4370a1 : 0xf7a8be, 5);
+
+    // Drop pickable Spirit Orbs from Armored O-Yoroi or Chochin-Obake!
+    if (e.type === 'armored' || (e.type === 'bomber' && Math.random() < 0.65)) {
+      this._spawnSpiritOrb(e.pos, this.hp < this.maxHp * 0.72 && Math.random() < 0.55 ? 'heal' : 'fever');
+    }
 
     if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.25 + this.fireLv * 0.12)) {
       sound.playExplosion();
@@ -1010,8 +1069,62 @@ export class CrimsonCrestGame {
   }
 
   _addScore(pts, bucket = 'horde') {
-    if (bucket === 'boss') this.bossScore += pts;
-    else this.hordeScore += pts;
+    const finalPts = this.feverTimer > 0 ? pts * 2 : pts;
+    if (bucket === 'boss') this.bossScore += finalPts;
+    else this.hordeScore += finalPts;
+  }
+
+  _addFever(amount) {
+    if (this.feverTimer > 0) return;
+    const prev = this.feverGauge;
+    this.feverGauge = Math.min(100, this.feverGauge + amount);
+    if (prev < 100 && this.feverGauge >= 100) {
+      sound.playPerfectDodge();
+      this.cb.onToast('🌸 桜花乱舞 準備完了！ [E / △] で発動！');
+    }
+  }
+
+  _spawnSpiritOrb(pos, kind = 'fever') {
+    const isHeal = kind === 'heal';
+    const col = isHeal ? 0x74e39a : 0xf7a8be;
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 })
+    );
+    mesh.position.set(pos.x, 0.85, pos.z);
+    this.vfxGroup.add(mesh);
+    this.orbs.push({ kind, mesh, pos: pos.clone(), life: 10, phase: Math.random() * 6 });
+  }
+
+  _spawnBossSignatureHazard() {
+    if (!this.boss || this.boss.hp <= 0) return;
+    const t = this.boss.def.type;
+    if (t === 'fox') {
+      // 3 Drifting Azure Foxfire Orbs (slashable for +1,000!)
+      for (let i = -1; i <= 1; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.52, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0x7cd8d6, transparent: true, opacity: 0.9 })
+        );
+        const start = this.boss.pos.clone().add(new THREE.Vector3(i * 2.2, 1.2, 1.8));
+        mesh.position.copy(start);
+        this.vfxGroup.add(mesh);
+        this.bossHazards.push({ type: 'foxfire', slashable: true, mesh, pos: start, life: 4.5, dmg: 14 });
+      }
+      this.cb.onToast('蒼狐火出現！ 斬り払って +1,000点！');
+    } else if (t === 'mukade' || t === 'orochi') {
+      // Molten lava ring or storm lightning pool at hero's current spot!
+      const isLava = t === 'mukade';
+      const p = this.pos.clone();
+      const mesh = new THREE.Mesh(
+        new THREE.CircleGeometry(2.6, 24),
+        new THREE.MeshBasicMaterial({ color: isLava ? 0xff5a24 : 0xb57aff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(p.x, 0.045, p.z);
+      this.vfxGroup.add(mesh);
+      this.bossHazards.push({ type: 'pool', slashable: false, mesh, pos: p, life: 3.0, armTimer: 0.65, dmg: 16 });
+    }
   }
 
   // --- HORDE SPAWNER ---
@@ -1115,6 +1228,11 @@ export class CrimsonCrestGame {
       hitFlash: 0,
       hitRecoil: 0,
       knockVel: new THREE.Vector3(),
+      leftPartHp: Math.round(bossDef.hp * 0.28),
+      rightPartHp: Math.round(bossDef.hp * 0.28),
+      leftBroken: false,
+      rightBroken: false,
+      hazardCd: 3.6,
     };
     mesh.root.position.y = 8.5;
 
@@ -1250,7 +1368,49 @@ export class CrimsonCrestGame {
 
   _damageBoss(dmg, sourcePos = this.pos, heavy = false) {
     if (!this.boss || this.boss.hp <= 0) return;
-    this.boss.hp = Math.max(0, this.boss.hp - dmg);
+    const staggerMult = this.boss.state === 'staggered' ? 2.2 : 1.0;
+    const finalDmg = Math.round(dmg * staggerMult);
+    this.boss.hp = Math.max(0, this.boss.hp - finalDmg);
+    this._addFever(heavy ? 16 : 9);
+
+    // 3D Boss Part-Breaking System!
+    if (!this.boss.leftBroken) {
+      this.boss.leftPartHp -= finalDmg;
+      if (this.boss.leftPartHp <= 0) {
+        this.boss.leftBroken = true;
+        this.partsBrokenCount++;
+        this.boss.mesh.leftArm.visible = false;
+        this.boss.state = 'staggered';
+        this.boss.stateTimer = 2.1;
+        this.boss.telegraph = null;
+        this.telegraphVis.group.visible = false;
+        this._addScore(5000, 'boss');
+        this._addFever(28);
+        sound.playArmorBreak();
+        this._spawnShards(this.boss.pos.clone().add(new THREE.Vector3(-1.8, 2, 0)), 0xffd166, 18);
+        this._emitFloatText(this.boss.pos, '左部位破壊！ ×2.2追撃！', '#ffe08a');
+        this.cb.onToast('💥 左部位破壊！ +5,000点（大ダウン中 2.2倍ダメージ！）');
+        this.cb.onScreenFlash?.('gold');
+      }
+    } else if (!this.boss.rightBroken) {
+      this.boss.rightPartHp -= finalDmg;
+      if (this.boss.rightPartHp <= 0) {
+        this.boss.rightBroken = true;
+        this.partsBrokenCount++;
+        this.boss.mesh.rightArm.visible = false;
+        this.boss.state = 'staggered';
+        this.boss.stateTimer = 2.3;
+        this.boss.telegraph = null;
+        this.telegraphVis.group.visible = false;
+        this._addScore(8000, 'boss');
+        this._addFever(35);
+        sound.playArmorBreak();
+        this._spawnShards(this.boss.pos.clone().add(new THREE.Vector3(1.8, 2, 0)), 0xf7a8be, 22);
+        this._emitFloatText(this.boss.pos, '両部位完全破壊！ +8,000', '#f7a8be');
+        this.cb.onToast('💥 両部位完全破壊！ +8,000点（決着の好機！）');
+        this.cb.onScreenFlash?.('purple');
+      }
+    }
 
     // Visceral physical Boss hit reaction: full-body white flash, elastic recoil, directional sparks, damage number & meaty crunch!
     this.boss.hitFlash = 0.12;
@@ -1263,9 +1423,9 @@ export class CrimsonCrestGame {
     this.boss.knockVel.addScaledVector(away, heavy ? 12 : 6.5);
 
     const contact = this.boss.pos.clone().addScaledVector(away, -1.6);
-    this._spawnImpactFlash(contact, heavy ? 0xffd166 : 0xf7a8be, heavy);
+    this._spawnImpactFlash(contact, heavy || staggerMult > 1 ? 0xffd166 : 0xf7a8be, heavy || staggerMult > 1);
     this._spawnShards(contact, heavy ? 0xffd166 : 0xf7a8be, heavy ? 10 : 5);
-    this._emitFloatText(contact, `${dmg}${heavy ? '!' : ''}`, heavy ? '#ffe08a' : '#ffffff');
+    this._emitFloatText(contact, `${finalDmg}${staggerMult > 1 ? '!!' : heavy ? '!' : ''}`, staggerMult > 1 ? '#ffd166' : '#ffffff');
 
     sound.playBossHit(heavy);
     this.hitstop = Math.max(this.hitstop, heavy ? 0.055 : 0.032);
@@ -1313,6 +1473,8 @@ export class CrimsonCrestGame {
       max1s: this.maxKillsIn1s,
       duration: Math.round(this.elapsedBattle * 10) / 10,
       goldEmblem: this.goldFinisherUsed,
+      perfectDodges: this.perfectDodgeCount,
+      partsBroken: this.partsBrokenCount,
       cause: `${this.activeBossDef.name}を撃破した！`,
     });
   }
@@ -1335,6 +1497,8 @@ export class CrimsonCrestGame {
       max1s: this.maxKillsIn1s,
       duration: Math.round(this.elapsedBattle * 10) / 10,
       goldEmblem: false,
+      perfectDodges: this.perfectDodgeCount,
+      partsBroken: this.partsBrokenCount,
       cause: this.lastCause,
     });
   }
@@ -1644,7 +1808,11 @@ export class CrimsonCrestGame {
 
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
     if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
-    if (this.attackCooldown > 0) this.attackCooldown -= dt;
+    if (this.attackCooldown > 0) this.attackCooldown -= dt * (this.feverTimer > 0 ? 1.45 : 1);
+    if (this.feverTimer > 0) {
+      this.feverTimer = Math.max(0, this.feverTimer - dt);
+      this.colosseum.cheerBoost = Math.max(this.colosseum.cheerBoost, 0.75);
+    }
     if (this.hammerLandingWindow > 0) this.hammerLandingWindow -= dt;
     if (this.katanaWindow > 0) this.katanaWindow -= dt;
     if (this.bowRapidWindow > 0) this.bowRapidWindow -= dt;
@@ -1726,7 +1894,7 @@ export class CrimsonCrestGame {
       const targetVel = new THREE.Vector3();
       if (move.lengthSq() > 0.01) {
         move.normalize();
-        const maxSpeed = 9.8;
+        const maxSpeed = this.feverTimer > 0 ? 12.8 : 9.8;
         targetVel.copy(move).multiplyScalar(maxSpeed);
         this.targetFacing = Math.atan2(move.x, move.z);
       }
@@ -1943,6 +2111,65 @@ export class CrimsonCrestGame {
       }
     }
 
+    // Update pickable Spirit Orbs (magnet pull + collect!)
+    for (let i = this.orbs.length - 1; i >= 0; i--) {
+      const o = this.orbs[i];
+      o.life -= dt;
+      o.mesh.rotation.y += dt * 3.5;
+      o.mesh.position.y = 0.85 + Math.sin(this.time * 5 + o.phase) * 0.22;
+      const toHero = this.pos.clone().sub(o.pos).setY(0);
+      const d = toHero.length();
+      if (d < 5.0 && d > 0.05) {
+        o.pos.addScaledVector(toHero.divideScalar(d), 14 * dt);
+        o.mesh.position.x = o.pos.x;
+        o.mesh.position.z = o.pos.z;
+      }
+      if (d < 1.35) {
+        this.vfxGroup.remove(o.mesh);
+        this.orbs.splice(i, 1);
+        if (o.kind === 'heal') {
+          this.hp = Math.min(this.maxHp, this.hp + 25);
+          sound.playLevelUp();
+          this._emitFloatText(this.pos, '回復の勾玉 +25 HP', '#74e39a');
+        } else {
+          this._addFever(32);
+          sound.playPerfectDodge();
+          this._emitFloatText(this.pos, '桜花の魂 +32%', '#f7a8be');
+        }
+      } else if (o.life <= 0) {
+        this.vfxGroup.remove(o.mesh);
+        this.orbs.splice(i, 1);
+      }
+    }
+
+    // Update Boss Signature Hazards
+    for (let i = this.bossHazards.length - 1; i >= 0; i--) {
+      const hz = this.bossHazards[i];
+      hz.life -= dt;
+      if (hz.type === 'foxfire') {
+        const toH = this.pos.clone().sub(hz.pos).setY(0);
+        const d = toH.length();
+        if (d > 0.1) hz.pos.addScaledVector(toH.divideScalar(d), 4.2 * dt);
+        hz.mesh.position.set(hz.pos.x, 1.15 + Math.sin(this.time * 8 + i) * 0.2, hz.pos.z);
+        if (d < 1.25) {
+          this._damagePlayer(hz.dmg, '蒼狐火に触れた。');
+          this.vfxGroup.remove(hz.mesh);
+          this.bossHazards.splice(i, 1);
+          continue;
+        }
+      } else if (hz.type === 'pool') {
+        hz.armTimer -= dt;
+        hz.mesh.material.opacity = hz.armTimer > 0 ? 0.25 : 0.62;
+        if (hz.armTimer <= 0 && this.pos.distanceTo(hz.pos) < 2.45) {
+          this._damagePlayer(hz.dmg, '大妖の霊域に踏み込んだ。');
+        }
+      }
+      if (hz.life <= 0) {
+        this.vfxGroup.remove(hz.mesh);
+        this.bossHazards.splice(i, 1);
+      }
+    }
+
     if (this.boss && (this.state === 'boss' || this.state === 'duel' || this.state === 'practice')) {
       this._updateBoss(dt);
     }
@@ -1992,6 +2219,11 @@ export class CrimsonCrestGame {
 
     if (b.state === 'idle') {
       b.stateTimer -= dt;
+      b.hazardCd -= dt;
+      if (b.hazardCd <= 0) {
+        b.hazardCd = 5.2;
+        this._spawnBossSignatureHazard();
+      }
       if (dist > 6.2) {
         b.pos.addScaledVector(toHero.normalize(), 3.8 * dt);
       }
@@ -2221,12 +2453,18 @@ export class CrimsonCrestGame {
       armorBreak: this.armorBreakTimer > 0,
       fireLv: this.fireLv,
       lightningLv: this.lightningLv,
+      feverGauge: Math.floor(this.feverGauge),
+      feverActive: this.feverTimer > 0,
+      feverPct: this.feverTimer > 0 ? (this.feverTimer / 7.2) * 100 : this.feverGauge,
       gauge,
       boss: this.boss
         ? {
             name: this.boss.def.name,
             hp: this.boss.hp,
             maxHp: this.boss.maxHp,
+            leftBroken: this.boss.leftBroken,
+            rightBroken: this.boss.rightBroken,
+            staggered: this.boss.state === 'staggered',
             telegraph: this.boss.telegraph,
           }
         : null,

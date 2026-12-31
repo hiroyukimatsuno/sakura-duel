@@ -114,6 +114,10 @@ const els = {
   multikillPopup: $('multikill-popup'),
   btnKeyAttack: $('btn-key-attack'),
   btnKeyDodge: $('btn-key-dodge'),
+  btnKeyFever: $('btn-key-fever'),
+  hudFeverFill: $('hud-fever-fill'),
+  keycapFeverLabel: $('keycap-fever-label'),
+  bossPartsPips: $('boss-parts-pips'),
   modalBackdrop: $('modal-backdrop'),
   modals: {
     howto: $('modal-howto'),
@@ -281,6 +285,18 @@ const game = new CrimsonCrestGame(els.canvas, {
     els.hudProcs.innerHTML = procs.map((p) => `<div>${p}</div>`).join('');
     els.hudWeaponGauge.textContent = h.gauge || '';
 
+    // Sakura Fever Gauge HUD
+    if (els.hudFeverFill) {
+      els.hudFeverFill.style.width = `${Math.max(0, Math.min(100, h.feverPct || 0))}%`;
+      els.btnKeyFever.classList.toggle('ready', !h.feverActive && h.feverGauge >= 100);
+      els.btnKeyFever.classList.toggle('active', !!h.feverActive);
+      els.keycapFeverLabel.textContent = h.feverActive
+        ? '🌸 乱舞中！'
+        : h.feverGauge >= 100
+          ? '🌸 桜花乱舞！'
+          : `🌸 桜花 ${h.feverGauge || 0}%`;
+    }
+
     if (h.combo >= 2) {
       els.comboBadge.classList.remove('hidden');
       els.comboNum.textContent = String(h.combo);
@@ -293,9 +309,16 @@ const game = new CrimsonCrestGame(els.canvas, {
       els.bossBanner.classList.remove('hidden');
       const tg = h.boss.telegraph;
       const isClimax = h.boss.hp <= h.boss.maxHp * 0.3;
-      els.bossBannerTitle.textContent = isClimax
-        ? `最後の一枚！　紫は二段打ち・失敗で反撃`
-        : h.boss.name;
+      els.bossBannerTitle.textContent = h.boss.staggered
+        ? `💥 大ダウン！ 追撃 ×2.2！`
+        : isClimax
+          ? `最後の一枚！　紫は二段打ち・失敗で反撃`
+          : h.boss.name;
+      if (els.bossPartsPips) {
+        const p1 = h.boss.leftBroken ? '◇' : '◆';
+        const p2 = h.boss.rightBroken ? '◇' : '◆';
+        els.bossPartsPips.textContent = `部位 ${p1}${p2}`;
+      }
       els.bossHpFill.style.width = `${Math.max(0, (h.boss.hp / h.boss.maxHp) * 100)}%`;
 
       if (tg) {
@@ -552,10 +575,18 @@ function showResultModal(res, unlocks) {
   $('result-cause').textContent = res.cause;
   $('result-total-score').textContent = `${res.totalScore.toLocaleString()}点`;
   $('result-breakdown').textContent = `妖の群れ ${res.hordeScore.toLocaleString()} ＋ 大妖 ${res.bossScore.toLocaleString()}`;
+  const rank =
+    res.totalScore >= 100000 || (res.victory && res.goldEmblem) ? '極'
+      : res.totalScore >= 70000 || res.victory ? '秀'
+        : res.totalScore >= 40000 ? '優'
+          : res.totalScore >= 18000 ? '良' : '可';
+  const stamp = $('result-rank-stamp');
+  if (stamp) stamp.textContent = rank;
+
   const next1sGoal = Math.ceil((res.max1s + 5) / 5) * 5;
   $('result-stats').innerHTML = `
     <div class="stat-pill"><div class="stat-pill-label">総撃破 / 時間</div><div class="stat-pill-val">${res.kills}体 (${res.duration ?? 0}秒)</div></div>
-    <div class="stat-pill"><div class="stat-pill-label">最大連撃</div><div class="stat-pill-val">${res.maxCombo}連撃</div></div>
+    <div class="stat-pill"><div class="stat-pill-label">見切り / 部位破壊</div><div class="stat-pill-val">${res.perfectDodges || 0}回 / ${res.partsBroken || 0}箇所</div></div>
     <div class="stat-pill"><div class="stat-pill-label">1秒最多（次目標${next1sGoal}）</div><div class="stat-pill-val">${res.max1s}体</div></div>
   `;
 
@@ -791,6 +822,11 @@ els.btnKeyDodge.addEventListener('pointerdown', (e) => {
   setTimeout(() => els.btnKeyDodge.classList.remove('pressed'), 160);
 });
 
+els.btnKeyFever.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  game.triggerFever();
+});
+
 // Touch drag virtual stick on left half + click attack on desktop
 let touchOrigin = null;
 els.canvas.addEventListener('pointerdown', (e) => {
@@ -863,6 +899,10 @@ gamepadMgr = new GamepadManager({
     els.btnKeyDodge.classList.add('pressed');
     game.triggerDodge();
     setTimeout(() => els.btnKeyDodge.classList.remove('pressed'), 160);
+  },
+  onFever() {
+    setInputPromptMode(true);
+    game.triggerFever();
   },
   onMenuNav(dir) {
     setInputPromptMode(true);

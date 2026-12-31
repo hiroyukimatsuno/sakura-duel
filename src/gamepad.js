@@ -120,6 +120,11 @@ export class GamepadManager {
       ) {
         this.cb.onDodge?.();
       }
+
+      // Sakura Fever: Y/Triangle (3)
+      if (this._justPressed(pad, 3)) {
+        this.cb.onFever?.();
+      }
     } else {
       this.cb.onMove?.(0, 0);
       if (this.attackHeld) {

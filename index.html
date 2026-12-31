@@ -98,7 +98,10 @@
 
       <!-- Boss Telegraph / Phase Banner -->
       <div id="boss-banner" class="boss-banner hidden">
-        <div id="boss-banner-title" class="boss-banner-title">大鬼・酒呑童子</div>
+        <div class="boss-banner-head">
+          <div id="boss-banner-title" class="boss-banner-title">大鬼・酒呑童子</div>
+          <div id="boss-parts-pips" class="boss-parts-pips">部位 ◆◆</div>
+        </div>
         <div class="boss-hp-track">
           <div id="boss-hp-fill" class="boss-hp-fill"></div>
           <div class="boss-hp-notch" title="最後の一枚！"></div>
@@ -132,6 +135,11 @@
         <button id="btn-key-dodge" class="keycap-btn" type="button">
           <span id="keycap-dodge-key" class="keycap-key">SHIFT</span>
           <span class="keycap-label">見切り回避</span>
+        </button>
+        <button id="btn-key-fever" class="keycap-btn fever-btn" type="button">
+          <span id="keycap-fever-key" class="keycap-key">E / △</span>
+          <span id="keycap-fever-label" class="keycap-label">🌸 桜花 0%</span>
+          <div class="fever-mini-track"><div id="hud-fever-fill" class="fever-mini-fill"></div></div>
         </button>
       </div>
     </div>
@@ -268,6 +276,7 @@
         <div class="modal-body result-body">
           <div id="result-cause" class="result-cause"></div>
           <div class="result-score-box">
+            <div id="result-rank-stamp" class="result-rank-stamp">優</div>
             <div class="result-total-label">総合得点</div>
             <div id="result-total-score" class="result-total-score">0点</div>
             <div id="result-breakdown" class="result-breakdown">妖の群れ 0 ＋ 大妖 0</div>
