@@ -1,0 +1,1754 @@
+import * as THREE from 'three';
+import {
+  ARENA_RADIUS,
+  buildColosseum,
+  buildHero,
+  buildEnemyMesh,
+  buildBossMesh,
+  buildTelegraphVisuals,
+} from './meshes.js';
+import { getBrushSlashTexture } from './watercolor.js';
+import { BOSSES } from './data.js';
+import { sound } from './audio.js';
+
+export class CrimsonCrestGame {
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.cb = callbacks;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x3a334f);
+    this.scene.fog = new THREE.FogExp2(0x4b405c, 0.0072);
+
+    this.camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 150);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.22;
+
+    this._setupLights();
+    this.colosseum = buildColosseum(this.scene);
+    this.hero = buildHero();
+    this.scene.add(this.hero.root);
+
+    this.telegraphVis = buildTelegraphVisuals();
+    this.scene.add(this.telegraphVis.group);
+
+    this.vfxGroup = new THREE.Group();
+    this.scene.add(this.vfxGroup);
+    this.vfxList = [];
+
+    this.enemyGroup = new THREE.Group();
+    this.scene.add(this.enemyGroup);
+    this.enemies = [];
+
+    this.projectiles = [];
+    this.boss = null;
+
+    // Settings
+    this.liteMode = false;
+    this.cameraMode = 'action'; // 'action' | 'topdown'
+    this.showcaseFocus = 'title'; // 'title' | 'equip' | 'duel'
+    this.selectedWeapon = 'hammer';
+    this.selectedHelmet = 'default_helm';
+    this.selectedCloak = 'crimson_cloak';
+
+    // Game State
+    this.state = 'title'; // title | countdown | horde | boss | duel | practice | gameover | victory
+    this.mode = 'arena'; // arena | duel | practice
+    this.activeBossDef = BOSSES[0];
+    this.paused = false;
+
+    this.time = 0;
+    this.hitstop = 0;
+    this.shake = 0;
+
+    // Input & Buffering
+    this.keys = new Set();
+    this.touchMove = new THREE.Vector2(0, 0);
+    this.gamepadMove = new THREE.Vector2(0, 0);
+    this.attackHeld = false;
+    this.attackHoldTime = 0;
+    this.chargeNotified = false;
+    this.attackBuffer = 0;
+    this.dodgeBuffer = 0;
+
+    this.resetHeroState();
+
+    this._spawnShowcaseBoss(BOSSES[0]);
+    this._setupTitlePose();
+
+    this._onResize = () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener('resize', this._onResize);
+
+    this._lastFrame = performance.now();
+    this._loop = this._loop.bind(this);
+    requestAnimationFrame(this._loop);
+  }
+
+  _setupLights() {
+    // Luminous watercolor twilight hemisphere (warm blossom sky + soft wisteria ground)
+    const hemi = new THREE.HemisphereLight(0xfff1e8, 0x5d4c6b, 1.38);
+    this.scene.add(hemi);
+
+    // Warm moonlight key light with crisp shadows
+    const key = new THREE.DirectionalLight(0xfff6e5, 1.48);
+    key.position.set(16, 32, 18);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.near = 5;
+    key.shadow.camera.far = 85;
+    const d = 25;
+    key.shadow.camera.left = -d;
+    key.shadow.camera.right = d;
+    key.shadow.camera.top = d;
+    key.shadow.camera.bottom = -d;
+    key.shadow.bias = -0.0008;
+    this.scene.add(key);
+
+    // Soft blossom rim light
+    const rim = new THREE.DirectionalLight(0xf7b2c8, 0.65);
+    rim.position.set(-16, 14, -20);
+    this.scene.add(rim);
+
+    // Warm lantern light near the vermilion Torii & hero
+    const warmGate = new THREE.PointLight(0xffb266, 2.8, 36, 1.35);
+    warmGate.position.set(0, 7, -15);
+    this.scene.add(warmGate);
+
+    const warmHero = new THREE.PointLight(0xffdfad, 1.8, 22, 1.4);
+    warmHero.position.set(-2.5, 4.5, -8.5);
+    this.scene.add(warmHero);
+  }
+
+  setLiteMode(val) {
+    this.liteMode = val;
+    this.renderer.shadowMap.enabled = !val;
+    this.renderer.setPixelRatio(val ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  }
+
+  setCameraMode(mode) {
+    this.cameraMode = mode;
+  }
+
+  setShowcaseFocus(focus) {
+    this.showcaseFocus = focus;
+  }
+
+  previewBoss(bossIndex) {
+    const def = BOSSES[bossIndex] || BOSSES[0];
+    this._spawnShowcaseBoss(def);
+  }
+
+  setTouchMove(x, y) {
+    this.touchMove.set(x, y);
+  }
+
+  setGamepadMove(x, y) {
+    this.gamepadMove.set(x, y);
+  }
+
+  setWeapon(weaponId) {
+    this.selectedWeapon = weaponId;
+    this.hero.setWeapon(weaponId);
+    this.testComboStep = 0;
+  }
+
+  setHelmet(helmetId) {
+    this.selectedHelmet = helmetId;
+    this.hero.setHelmet(helmetId);
+  }
+
+  setCloak(cloakId) {
+    this.selectedCloak = cloakId;
+    this.hero.setCloak(cloakId);
+  }
+
+  resetHeroState() {
+    this.hp = 120;
+    this.maxHp = 120;
+    this.pos = new THREE.Vector3(0, 0, 5);
+    this.vel = new THREE.Vector3();
+    this.facing = Math.PI;
+    this.vy = 0;
+
+    this.invulnTimer = 0;
+    this.dodgeTimer = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeDir = new THREE.Vector3(0, 0, -1);
+
+    this.attackCooldown = 0;
+    this.attackAnimTimer = 0;
+    this.attackBuffer = 0;
+    this.dodgeBuffer = 0;
+
+    // Weapon-specific states
+    this.hammerLandingWindow = 0;
+    this.hammerLeaping = false;
+    this.katanaStep = 0;
+    this.katanaWindow = 0;
+    this.katanaFullCombos = 0;
+    this.bowRapidWindow = 0;
+    this.bowRapidCount = 0;
+    this.gauntletStep = 0;
+    this.gauntletWindow = 0;
+    this.gauntletChi = 0;
+
+    // Progression / Scoring
+    this.hordeScore = 0;
+    this.bossScore = 0;
+    this.kills = 0;
+    this.xp = 0;
+    this.level = 1;
+    this.fireLv = 0;
+    this.lightningLv = 0;
+    this.armorBreakTimer = 0;
+
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 0;
+    this.recentKillTimestamps = [];
+    this.maxKillsIn1s = 0;
+    this.lastCause = '';
+
+    this.waveTimer = 45;
+    this.spawnTimer = 0;
+    this.elapsedBattle = 0;
+  }
+
+  _spawnShowcaseBoss(bossDef) {
+    if (this.showcaseBoss) {
+      this.scene.remove(this.showcaseBoss.root);
+    }
+    this.showcaseBoss = buildBossMesh(bossDef);
+    this.showcaseBoss.root.position.set(0.4, 0, -23.2);
+    this.showcaseBoss.root.rotation.y = -0.1;
+    this.scene.add(this.showcaseBoss.root);
+  }
+
+  _setupTitlePose() {
+    this.state = 'title';
+    this.paused = false;
+    this.showcaseFocus = 'title';
+    this._clearBattleEntities();
+    this.colosseum.gateBars.position.y = 0;
+    if (this.colosseum.titleRune) this.colosseum.titleRune.visible = true;
+    if (this.showcaseBoss) this.showcaseBoss.root.visible = true;
+
+    this.pos.set(-2.3, 0, -11.5);
+    this.facing = 0.28;
+    this.hero.root.position.copy(this.pos);
+    this.hero.root.rotation.y = this.facing;
+    this.hero.bodyGroup.position.y = 0;
+    this.hero.runeRing.visible = false;
+    this.hero.pointer.visible = false;
+    this.hero.chargeRing.visible = false;
+    this.hero.weaponPivot.rotation.set(0.22, 0, -0.25);
+    this.telegraphVis.group.visible = false;
+  }
+
+  returnToTitle() {
+    this._setupTitlePose();
+    this.cb.onStateChange('title');
+  }
+
+  triggerTestStrike() {
+    if (this.state !== 'title') return;
+    this.testComboStep = (this.testComboStep || 0) + 1;
+    const w = this.selectedWeapon;
+    const origin = this.hero.root.position.clone();
+
+    if (w === 'hammer') {
+      const big = this.testComboStep % 2 === 0;
+      sound.playHammerSlam(big);
+      this.attackAnimTimer = 0.36;
+      this.vy = big ? 4.5 : 8.5;
+      this._spawnShockwave(origin, big ? 5.2 : 3.4, big ? 0xffa94d : 0xf7a8be);
+      this._spawnShards(origin, big ? 0xffd166 : 0xe86842, big ? 10 : 5);
+      this.cb.onTestStrikeFeedback(big ? 2 : 1, big ? '地鳴り余波！ +4,000点' : '着地で再タップ！');
+    } else if (w === 'katana') {
+      const step = ((this.testComboStep - 1) % 3) + 1;
+      sound.playKatanaSlash(step);
+      this.attackAnimTimer = 0.26;
+      this._spawnSlashArc(origin, this.facing, step === 3 ? 4.6 : 3.2, step === 3 ? 0xffd166 : 0xf7a8be);
+      this.cb.onTestStrikeFeedback(step, step === 3 ? '桜一閃！ +1,200点' : `${step}段目！ 拍子よく`);
+    } else if (w === 'bow') {
+      const charged = this.testComboStep % 2 === 1;
+      sound.playBowShot(charged);
+      this.attackAnimTimer = 0.25;
+      this._spawnShockwave(origin, charged ? 3.8 : 2.5, charged ? 0xffd166 : 0x7cd8d6);
+      this.cb.onTestStrikeFeedback(charged ? 1 : 2, charged ? '破魔矢！ 妖を金色に封じる' : '連射滅却！ +3,600点');
+    } else {
+      const step = ((this.testComboStep - 1) % 3) + 1;
+      sound.playGauntletPunch(step === 3);
+      this.attackAnimTimer = 0.28;
+      this._spawnShockwave(origin, step === 3 ? 4.8 : 2.8, step === 3 ? 0xcfa0ff : 0xf0c975);
+      this._spawnShards(origin, 0xcfa0ff, step === 3 ? 10 : 4);
+      this.cb.onTestStrikeFeedback(step === 3 ? 2 : 1, step === 3 ? '鳴神掌！ +10,000点' : `連打 ${step}/3 霊気蓄積`);
+    }
+  }
+
+  startArena() {
+    this.mode = 'arena';
+    this.activeBossDef = BOSSES[0];
+    this._startCountdown('horde');
+  }
+
+  startDuel(bossIndex = 0) {
+    this.mode = 'duel';
+    this.activeBossDef = BOSSES[bossIndex] || BOSSES[0];
+    this._startCountdown('duel');
+  }
+
+  startPractice(bossIndex = 0) {
+    this.mode = 'practice';
+    this.activeBossDef = BOSSES[bossIndex] || BOSSES[0];
+    this._startCountdown('practice');
+  }
+
+  _startCountdown(nextState) {
+    this._clearBattleEntities();
+    this.resetHeroState();
+    if (this.mode === 'duel') {
+      this.hp = 1;
+      this.maxHp = 1;
+    }
+    this.pos.set(0, 0, 7.5);
+    this.facing = Math.PI;
+    this.hero.root.position.copy(this.pos);
+    this.hero.root.rotation.y = this.facing;
+    this.hero.runeRing.visible = true;
+    this.hero.pointer.visible = true;
+    this.hero.chargeRing.visible = false;
+    if (this.colosseum.titleRune) this.colosseum.titleRune.visible = false;
+    this.paused = false;
+
+    this.state = 'countdown';
+    this.nextBattleState = nextState;
+    this.countdownTimer = 2.4;
+    this.lastCountNum = 4;
+
+    if (this.showcaseBoss) this.showcaseBoss.root.visible = false;
+    this.cb.onStateChange('countdown');
+    this._pushHud();
+  }
+
+  _clearBattleEntities() {
+    for (const e of this.enemies) this.enemyGroup.remove(e.mesh.root);
+    this.enemies = [];
+    for (const p of this.projectiles) this.vfxGroup.remove(p.mesh);
+    this.projectiles = [];
+    if (this.boss) {
+      this.scene.remove(this.boss.mesh.root);
+      this.boss = null;
+    }
+    this.telegraphVis.group.visible = false;
+  }
+
+  togglePause(force) {
+    if (this.state === 'title' || this.state === 'gameover' || this.state === 'victory') return;
+    this.paused = force !== undefined ? force : !this.paused;
+    this.cb.onPauseChange(this.paused);
+  }
+
+  // Input handlers
+  onKeyDown(code) {
+    if (code === 'Escape' || code === 'KeyP') {
+      this.togglePause();
+      return;
+    }
+    if (this.paused) return;
+    this.keys.add(code);
+
+    if (code === 'Space' && !this.attackHeld) {
+      this.attackHeld = true;
+      this.attackHoldTime = 0;
+      this.chargeNotified = false;
+      this.cb.onKeyVisual('attack', true);
+      this._onAttackPress();
+    }
+    if ((code === 'ShiftLeft' || code === 'ShiftRight') && this._isPlayable()) {
+      this.cb.onKeyVisual('dodge', true);
+      this.triggerDodge();
+    }
+  }
+
+  onKeyUp(code) {
+    this.keys.delete(code);
+    if (code === 'Space') {
+      if (this.attackHeld) {
+        this._onAttackRelease(this.attackHoldTime);
+      }
+      this.attackHeld = false;
+      this.attackHoldTime = 0;
+      this.chargeNotified = false;
+      this.cb.onKeyVisual('attack', false);
+    }
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      this.cb.onKeyVisual('dodge', false);
+    }
+  }
+
+  triggerAttackDown() {
+    if (this.paused || !this._isPlayable()) return;
+    this.attackHeld = true;
+    this.attackHoldTime = 0;
+    this.chargeNotified = false;
+    this._onAttackPress();
+  }
+
+  triggerAttackUp() {
+    if (this.attackHeld) {
+      this._onAttackRelease(this.attackHoldTime);
+    }
+    this.attackHeld = false;
+    this.attackHoldTime = 0;
+    this.chargeNotified = false;
+  }
+
+  _isPlayable() {
+    return this.state === 'horde' || this.state === 'boss' || this.state === 'duel' || this.state === 'practice';
+  }
+
+  _autoAimIfIdle() {
+    const move = this._getMoveVector();
+    if (move.lengthSq() > 0.05) return;
+    let bestPos = null;
+    let bestDist = 9.0;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = e.pos.distanceTo(this.pos);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPos = e.pos;
+      }
+    }
+    if (!bestPos && this.boss && this.boss.hp > 0) {
+      bestPos = this.boss.pos;
+    }
+    if (bestPos) {
+      const dx = bestPos.x - this.pos.x;
+      const dz = bestPos.z - this.pos.z;
+      if (dx * dx + dz * dz > 0.01) {
+        this.facing = Math.atan2(dx, dz);
+      }
+    }
+  }
+
+  triggerDodge() {
+    if (!this._isPlayable()) return;
+    if (this.dodgeCooldown > 0 || this.dodgeTimer > 0) {
+      this.dodgeBuffer = 0.16;
+      return;
+    }
+    this._executeDodge();
+  }
+
+  _executeDodge() {
+    this.dodgeBuffer = 0;
+    sound.playDodge();
+
+    const move = this._getMoveVector();
+    if (move.lengthSq() > 0.01) {
+      this.dodgeDir.copy(move).normalize();
+      this.facing = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
+    } else {
+      this.dodgeDir.set(Math.sin(this.facing), 0, Math.cos(this.facing));
+    }
+
+    this.dodgeTimer = 0.24;
+    this.invulnTimer = 0.38;
+    this.dodgeCooldown = 0.78;
+    this.dodgeGhostTimer = 0;
+    this._spawnShockwave(this.pos, 2.0, 0x7cd8d6, 0.24);
+    this._spawnAfterimage(this.pos, this.facing);
+
+    if (this.boss && this.boss.telegraph) {
+      const tg = this.boss.telegraph;
+      if (tg.kind === 'gold' && tg.progress >= 0.3) {
+        this._resolveTelegraphSuccess('gold');
+      } else if (tg.kind === 'red') {
+        this.cb.onToast('赤は回避せず歩いて外へ！');
+      }
+    }
+  }
+
+  _onAttackPress() {
+    if (!this._isPlayable()) return;
+
+    // Check Boss Telegraph counters first!
+    if (this.boss && this.boss.telegraph) {
+      const tg = this.boss.telegraph;
+      if (tg.kind === 'cyan' && tg.progress >= 0.22) {
+        this._performWeaponVisualOnly();
+        this._resolveTelegraphSuccess('cyan');
+        return;
+      }
+      if (tg.kind === 'purple' && tg.progress >= 0.18) {
+        const move = this._getMoveVector();
+        // If holding right in dual-choice climax, execute safe cyan strike!
+        if (tg.dualChoice && move.x > 0.4 && (tg.hits || 0) === 0) {
+          this._performWeaponVisualOnly();
+          this._resolveTelegraphSuccess('cyan');
+          return;
+        }
+        this._performWeaponVisualOnly();
+        tg.hits = (tg.hits || 0) + 1;
+        if (tg.hits === 1) {
+          sound.playKatanaSlash(2);
+          this.cb.onToast('一撃目！ もう一撃で二段打ち決着！');
+        } else if (tg.hits >= 2) {
+          this._resolveTelegraphSuccess('purple');
+        }
+        return;
+      }
+    }
+
+    const w = this.selectedWeapon;
+
+    // Hammer landing aftershock check!
+    if (w === 'hammer' && this.hammerLandingWindow > 0) {
+      this.hammerLandingWindow = 0;
+      this._hammerAftershock();
+      return;
+    }
+
+    if (this.attackCooldown > 0) {
+      this.attackBuffer = 0.16;
+      return;
+    }
+
+    this._executeImmediateAttack();
+  }
+
+  _executeImmediateAttack() {
+    this.attackBuffer = 0;
+    this._autoAimIfIdle();
+    const w = this.selectedWeapon;
+    if (w === 'katana') {
+      this._katanaStrike();
+    } else if (w === 'gauntlet') {
+      this._gauntletStrike();
+    } else if (w === 'bow') {
+      this.hero.weaponPivot.rotation.x = -0.4;
+    } else if (w === 'hammer') {
+      this.hero.weaponPivot.rotation.x = -0.9;
+    }
+  }
+
+  _onAttackRelease(holdTime) {
+    if (!this._isPlayable()) return;
+    const w = this.selectedWeapon;
+    if (w === 'hammer' && this.attackCooldown <= 0 && !this.hammerLeaping) {
+      this._autoAimIfIdle();
+      if (holdTime >= 0.25) {
+        this._hammerHeavySlam();
+      } else {
+        this._hammerLeapSlam();
+      }
+    } else if (w === 'bow' && this.attackCooldown <= 0) {
+      this._autoAimIfIdle();
+      if (holdTime >= 0.25) {
+        this._bowChargedShot();
+      } else {
+        this._bowRapidShot();
+      }
+    }
+  }
+
+  _performWeaponVisualOnly() {
+    this.attackAnimTimer = 0.26;
+    const fxPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.5, 0, Math.cos(this.facing) * 1.5));
+    this._spawnSlashArc(fxPos, this.facing, 4.0, 0xc77dff);
+  }
+
+  // --- 4 WEAPON IMPLEMENTATIONS ---
+
+  _hammerLeapSlam() {
+    this.attackCooldown = 0.42;
+    this.attackAnimTimer = 0.36;
+    this.hammerLeaping = true;
+    this.vy = 10.4;
+    const fwd = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+    this.vel.copy(fwd.multiplyScalar(11.8));
+    sound.playDodge();
+  }
+
+  _hammerLandImpact() {
+    this.hammerLeaping = false;
+    sound.playHammerSlam(false);
+    this.cb.onRumble?.(0.55, 0.35, 130);
+    this.shake = Math.max(this.shake, 0.36);
+    this._spawnShockwave(this.pos, 5.0, 0xff922b);
+    this._spawnShards(this.pos, 0xffb703, 7);
+    const hits = this._damageArea(this.pos, 5.0, 48, 5.8, true);
+    if (hits >= 2) {
+      this._hammerAftershock(true);
+    } else {
+      this.hammerLandingWindow = 0.48;
+      this.cb.onToast('着地タイミング！ 今すぐ再タップで余波！');
+    }
+  }
+
+  _hammerAftershock(auto = false) {
+    sound.playHammerSlam(true);
+    this.cb.onRumble?.(0.85, 0.6, 220);
+    this.shake = Math.max(this.shake, 0.58);
+    this.hitstop = 0.05;
+    this._spawnShockwave(this.pos, 7.6, 0xffd166, 0.42);
+    this._spawnShards(this.pos, 0xffd166, 14);
+    this._damageArea(this.pos, 7.6, 72, 9.0, true);
+    this._addScore(4000, 'horde');
+    this.cb.onToast(auto ? '大余波自動発動！ +4,000点' : '着地余波成功！ +4,000点');
+    this.cb.onScreenFlash?.('gold');
+    this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.55);
+  }
+
+  _hammerHeavySlam() {
+    this.attackCooldown = 0.52;
+    this.attackAnimTimer = 0.38;
+    sound.playHammerSlam(true);
+    this.shake = Math.max(this.shake, 0.5);
+    this._spawnShockwave(this.pos, 6.4, 0xff6b2b, 0.38);
+    this._spawnShards(this.pos, 0xff7b24, 12);
+    this._damageArea(this.pos, 6.4, 76, 8.0, true);
+  }
+
+  _katanaStrike() {
+    this.katanaStep = this.katanaWindow > 0 ? (this.katanaStep % 3) + 1 : 1;
+    this.katanaWindow = 0.78;
+    this.attackCooldown = this.katanaStep === 3 ? 0.28 : 0.15;
+    this.attackAnimTimer = 0.24;
+
+    const fwd = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+    this.pos.addScaledVector(fwd, this.katanaStep === 3 ? 1.5 : 0.8);
+    this._clampArena(this.pos);
+
+    sound.playKatanaSlash(this.katanaStep);
+
+    const center = this.pos.clone().addScaledVector(fwd, 1.85);
+    const isThird = this.katanaStep === 3;
+    const radius = isThird ? 5.8 : 4.4;
+    const dmg = isThird ? 60 : 36;
+
+    this._spawnSlashArc(center, this.facing, radius, isThird ? 0xffd166 : 0x5ce1e6);
+    const hits = this._damageArea(center, radius, dmg, isThird ? 4.8 : 2.2, isThird);
+
+    if (hits > 0) {
+      this.dodgeCooldown = Math.max(0, this.dodgeCooldown - 0.32);
+      if (isThird) {
+        this._addScore(1200, 'horde');
+        this.katanaFullCombos++;
+        if (this.katanaFullCombos >= 3) {
+          this.katanaFullCombos = 0;
+          this._spawnShockwave(this.pos, 8.5, 0x90f1ef, 0.45);
+          this._spawnShards(this.pos, 0x90f1ef, 14);
+          this._damageArea(this.pos, 8.5, 98, 7.5, true);
+          this._addScore(2400, 'horde');
+          this.cb.onToast('満月斬発動！ +2,400点');
+          this.cb.onScreenFlash?.('cyan');
+          this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.65);
+        } else {
+          this.cb.onToast(`極・一閃！ +1,200点 (${this.katanaFullCombos}/3)`);
+        }
+      }
+    }
+  }
+
+  _bowChargedShot() {
+    this.attackCooldown = 0.28;
+    this.attackAnimTimer = 0.26;
+    this.bowRapidWindow = 1.5;
+    this.bowRapidCount = 0;
+    sound.playBowShot(true);
+    this._fireProjectile(this.facing, 36, 52, true);
+    this.cb.onToast('貫通矢！ 続く2連タップで速射！');
+  }
+
+  _bowRapidShot() {
+    this.attackCooldown = 0.16;
+    this.attackAnimTimer = 0.18;
+    sound.playBowShot(false);
+    [-0.14, 0, 0.14].forEach((offset) => {
+      this._fireProjectile(this.facing + offset, 32, 34, false);
+    });
+    if (this.bowRapidWindow > 0) {
+      this.bowRapidCount++;
+      if (this.bowRapidCount === 2) {
+        this.bowRapidWindow = 0;
+        this._addScore(3600, 'horde');
+        this.cb.onToast('速射ボーナス！ +3,600点');
+        this.cb.onScreenFlash?.('cyan');
+      }
+    }
+  }
+
+  _fireProjectile(angle, speed, damage, piercing) {
+    const mesh = new THREE.Mesh(
+      new THREE.ConeGeometry(piercing ? 0.3 : 0.2, piercing ? 1.9 : 1.3, 5),
+      new THREE.MeshStandardMaterial({
+        color: piercing ? 0xffd166 : 0x5ce1e6,
+        emissive: piercing ? 0xffa94d : 0x24b4cc,
+        emissiveIntensity: 1.5,
+        flatShading: true,
+      })
+    );
+    mesh.rotation.x = Math.PI / 2;
+    const dir = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
+    const p = this.pos.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(dir, 0.9);
+    mesh.position.copy(p);
+    mesh.rotation.z = -angle;
+    this.vfxGroup.add(mesh);
+
+    this.projectiles.push({
+      mesh,
+      pos: p,
+      dir,
+      speed,
+      damage,
+      piercing,
+      life: 0.95,
+      hitSet: new Set(),
+    });
+  }
+
+  _gauntletStrike() {
+    this.gauntletStep = this.gauntletWindow > 0 ? (this.gauntletStep % 3) + 1 : 1;
+    this.gauntletWindow = 0.78;
+    this.attackCooldown = this.gauntletStep === 3 ? 0.32 : 0.15;
+    this.attackAnimTimer = 0.24;
+
+    const fwd = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+    this.pos.addScaledVector(fwd, 0.9);
+    this._clampArena(this.pos);
+
+    const center = this.pos.clone().addScaledVector(fwd, 1.65);
+
+    if (this.gauntletStep === 3 && this.gauntletChi >= 2) {
+      this.gauntletChi = 0;
+      sound.playGauntletPunch(true);
+      sound.playLightning();
+      this.shake = Math.max(this.shake, 0.62);
+      this.hitstop = 0.06;
+      this._spawnShockwave(center, 7.8, 0xc77dff, 0.45);
+      this._spawnShards(center, 0xc77dff, 16);
+      this._damageArea(center, 7.8, 120, 11.5, true);
+      this._addScore(10000, 'horde');
+      this.cb.onToast('雷神拳炸裂！ +10,000点');
+      this.cb.onScreenFlash?.('purple');
+      this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.85);
+      return;
+    }
+
+    const isThird = this.gauntletStep === 3;
+    sound.playGauntletPunch(isThird);
+    this._spawnShockwave(center, isThird ? 5.0 : 3.4, isThird ? 0xc77dff : 0xe6c07b, 0.26);
+    const hits = this._damageArea(center, isThird ? 5.0 : 3.8, isThird ? 58 : 34, isThird ? 8.8 : 5.8, isThird);
+
+    if (hits >= 2 && this.gauntletChi < 2) {
+      this.gauntletChi++;
+      this.cb.onToast(`闘気蓄積 ${'◆'.repeat(this.gauntletChi)}${'◇'.repeat(2 - this.gauntletChi)}`);
+    }
+    if (isThird && hits > 0) {
+      this._addScore(1200, 'horde');
+      this.cb.onToast('百裂連打！ +1,200点');
+    }
+  }
+
+  // --- DAMAGE & PROCS ---
+
+  _damageArea(center, radius, baseDamage, knockback, canBreakArmor) {
+    let hitCount = 0;
+    const mult = this.armorBreakTimer > 0 ? 2 : 1;
+    const dmg = baseDamage * mult;
+
+    for (const e of [...this.enemies]) {
+      if (!e || e.dead) continue;
+      const dist = e.pos.distanceTo(center);
+      if (dist <= radius + e.radius) {
+        hitCount++;
+        this._hitEnemy(e, dmg, knockback, center, canBreakArmor);
+      }
+    }
+
+    if (this.boss && this.boss.hp > 0) {
+      const bDist = this.boss.pos.distanceTo(center);
+      if (bDist <= radius + 2.3) {
+        hitCount++;
+        this._damageBoss(Math.round(dmg * 0.45));
+      }
+    }
+
+    return hitCount;
+  }
+
+  _hitEnemy(e, dmg, knockback, sourcePos, canBreakArmor) {
+    if (e.dead) return;
+    if (e.armor > 0) {
+      e.armor -= canBreakArmor ? dmg * 1.45 : dmg * 0.72;
+      if (e.armor <= 0) {
+        e.armor = 0;
+        if (e.mesh.armorShell) e.mesh.armorShell.visible = false;
+        this.armorBreakTimer = 4.4;
+        sound.playArmorBreak();
+        this._spawnShockwave(e.pos, 4.2, 0x5ce1e6, 0.32);
+        this._spawnShards(e.pos, 0x5ce1e6, 12);
+        this.cb.onToast('鎧破壊！ 追撃 ×2');
+        this.cb.onScreenFlash?.('cyan');
+      }
+    }
+
+    const actualDmg = e.markedTimer > 0 ? dmg * 1.85 : dmg;
+    e.hp -= actualDmg;
+    e.flashTimer = 0.14;
+    e.hitSquash = 1.0;
+
+    const away = e.pos.clone().sub(sourcePos).setY(0);
+    if (away.lengthSq() < 0.001) away.set(0, 0, -1);
+    away.normalize();
+    e.pos.addScaledVector(away, knockback * 0.28);
+    this._clampArena(e.pos);
+
+    if (e.hp <= 0) {
+      this._killEnemy(e, sourcePos);
+    } else {
+      sound.playHit(false);
+    }
+  }
+
+  _killEnemy(e, sourcePos = this.pos) {
+    if (e.dead) return;
+    e.dead = true;
+    const idx = this.enemies.indexOf(e);
+    if (idx !== -1) this.enemies.splice(idx, 1);
+
+    // Launch defeated enemy flying back spinning in a burst of sakura & ink!
+    const away = e.pos.clone().sub(sourcePos).setY(0);
+    if (away.lengthSq() < 0.001) away.set(Math.random() - 0.5, 0, -1);
+    away.normalize();
+    this.enemyGroup.remove(e.mesh.root);
+    this.vfxGroup.add(e.mesh.root);
+    this.vfxList.push({
+      type: 'dying',
+      mesh: e.mesh.root,
+      vel: new THREE.Vector3(away.x * (9 + Math.random() * 5), 6.5 + Math.random() * 3.5, away.z * (9 + Math.random() * 5)),
+      spin: (Math.random() > 0.5 ? 1 : -1) * (10 + Math.random() * 6),
+      age: 0,
+      duration: 0.32,
+      baseScale: e.mesh.root.scale.x,
+    });
+
+    sound.playHit(true);
+    this._spawnHitBurst(e.pos, e.type === 'bomber' ? 0xe86842 : 0xf7a8be);
+    this._spawnShards(e.pos, e.type === 'armored' ? 0x4370a1 : 0xf7a8be, 5);
+
+    if (e.type === 'bomber' || (this.fireLv > 0 && Math.random() < 0.25 + this.fireLv * 0.12)) {
+      sound.playExplosion();
+      this._spawnShockwave(e.pos, 4.6, 0xff5a2b, 0.32);
+      for (const other of [...this.enemies]) {
+        if (!other.dead && other.pos.distanceTo(e.pos) < 4.6) {
+          this._hitEnemy(other, 44 + this.fireLv * 14, 4.2, e.pos, true);
+        }
+      }
+    }
+
+    if (this.lightningLv > 0 && Math.random() < 0.28 + this.lightningLv * 0.1) {
+      const nearest = this.enemies.find((o) => !o.dead && o.pos.distanceTo(e.pos) < 7.0);
+      if (nearest) {
+        sound.playLightning();
+        this._spawnLightningBeam(e.pos, nearest.pos);
+        this._hitEnemy(nearest, 40 + this.lightningLv * 12, 1.5, e.pos, false);
+      }
+    }
+
+    this.kills++;
+    this.combo++;
+    this.comboTimer = 3.4;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+
+    const now = performance.now();
+    this.recentKillTimestamps.push(now);
+    while (this.recentKillTimestamps.length && now - this.recentKillTimestamps[0] > 1000) {
+      this.recentKillTimestamps.shift();
+    }
+    const in1s = this.recentKillTimestamps.length;
+    if (in1s > this.maxKillsIn1s) this.maxKillsIn1s = in1s;
+
+    const mult = this.combo >= 60 ? 4 : this.combo >= 30 ? 3 : this.combo >= 12 ? 2 : 1;
+    const pts = (e.type === 'armored' ? 600 : 250) * mult * (this.armorBreakTimer > 0 ? 2 : 1);
+    this._addScore(pts, 'horde');
+
+    if (in1s >= 5 && in1s % 5 === 0) {
+      this.cb.onMultiKill(`1秒で${in1s}体撃破！ +${(in1s * 300).toLocaleString()}`);
+      this._addScore(in1s * 300, 'horde');
+      this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.6);
+    }
+
+    this.xp += e.type === 'armored' ? 3 : 1;
+    const needed = 12 + (this.level - 1) * 14;
+    if (this.xp >= needed) {
+      this.xp -= needed;
+      this.level++;
+      if (this.level % 2 === 0) {
+        this.fireLv++;
+        this.cb.onToast(`Lv.${this.level}！ 炎・爆発 Lv.${this.fireLv} 習得！`);
+      } else {
+        this.lightningLv++;
+        this.cb.onToast(`Lv.${this.level}！ 雷・連鎖 Lv.${this.lightningLv} 習得！`);
+      }
+      sound.playLevelUp();
+    }
+  }
+
+  _addScore(pts, bucket = 'horde') {
+    if (bucket === 'boss') this.bossScore += pts;
+    else this.hordeScore += pts;
+  }
+
+  // --- HORDE SPAWNER ---
+
+  _spawnSquad() {
+    if (this.enemies.length >= 52) return;
+    const baseAngle = Math.random() < 0.6
+      ? Math.PI + (Math.random() - 0.5) * 0.75
+      : Math.random() * Math.PI * 2;
+    const squadSize = this.waveTimer < 22 ? 8 : 6;
+    const includeArmored = this.waveTimer < 36 && Math.random() < 0.55;
+    const includeBomber = this.waveTimer < 30 && Math.random() < 0.5;
+
+    for (let i = 0; i < squadSize && this.enemies.length < 56; i++) {
+      let type = 'soldier';
+      if (i === 0 && includeArmored) type = 'armored';
+      else if (i === 1 && includeBomber) type = 'bomber';
+      else if (this.waveTimer < 40 && Math.random() < 0.24) type = 'runner';
+
+      const jitterA = baseAngle + (Math.random() - 0.5) * 0.34;
+      const dist = ARENA_RADIUS - 1.5 - Math.random() * 2.4;
+      this._spawnEnemy(type, Math.sin(jitterA) * dist, Math.cos(jitterA) * dist);
+    }
+  }
+
+  _spawnEnemy(forcedType = null, forcedX = null, forcedZ = null) {
+    if (this.enemies.length >= 58) return;
+    const roll = Math.random();
+    let type = forcedType || 'soldier';
+    if (!forcedType) {
+      if (this.waveTimer < 39 && roll < 0.22) type = 'runner';
+      else if (this.waveTimer < 33 && roll < 0.36) type = 'armored';
+      else if (this.waveTimer < 27 && roll < 0.46) type = 'bomber';
+    }
+
+    const mesh = buildEnemyMesh(type);
+    let px = forcedX;
+    let pz = forcedZ;
+    if (px === null || pz === null) {
+      const angle = Math.random() < 0.55
+        ? Math.PI + (Math.random() - 0.5) * 0.9
+        : Math.random() * Math.PI * 2;
+      const dist = ARENA_RADIUS - 1.4;
+      px = Math.sin(angle) * dist;
+      pz = Math.cos(angle) * dist;
+    }
+    const pos = new THREE.Vector3(px, 0, pz);
+    mesh.root.position.copy(pos);
+    this.enemyGroup.add(mesh.root);
+
+    this.enemies.push({
+      type,
+      mesh,
+      pos,
+      radius: type === 'armored' ? 1.18 : 0.74,
+      hp: type === 'armored' ? 110 : type === 'runner' ? 34 : 46,
+      armor: type === 'armored' ? 70 : 0,
+      speed: type === 'runner' ? 7.0 : type === 'armored' ? 3.2 : 4.5,
+      damage: type === 'runner' ? 13 : type === 'armored' ? 17 : 10,
+      attackCd: 0.6,
+      markedTimer: 0,
+      flashTimer: 0,
+      hitSquash: 0,
+      dead: false,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  // --- BOSS PHASE & TELEGRAPH DUEL SYSTEM ---
+
+  _enterBossPhase(bossDef) {
+    if (this.enemies.length > 0) {
+      const bonus = this.enemies.length * 200;
+      this._addScore(bonus, 'horde');
+      for (const e of this.enemies) {
+        this._spawnHitBurst(e.pos, 0xffd166);
+        this.enemyGroup.remove(e.mesh.root);
+      }
+      this.enemies = [];
+    }
+
+    this.activeBossDef = bossDef;
+    const mesh = buildBossMesh(bossDef);
+    const pos = new THREE.Vector3(0, 0, -9.8);
+    mesh.root.position.copy(pos);
+    this.scene.add(mesh.root);
+
+    this.boss = {
+      def: bossDef,
+      mesh,
+      pos,
+      hp: bossDef.hp,
+      maxHp: bossDef.hp,
+      state: 'idle',
+      stateTimer: 1.25,
+      telegraph: null,
+      patternIdx: 0,
+    };
+
+    sound.playBossRoar();
+    this.shake = 0.65;
+    this.cb.onToast(`${bossDef.name} 降臨！`);
+    this.colosseum.cheerBoost = 1;
+    this._pushHud();
+  }
+
+  _startBossTelegraph() {
+    if (!this.boss) return;
+    const lowHp = this.boss.hp <= this.boss.maxHp * 0.3;
+    const cycle = ['gold', 'cyan', 'red', 'purple'];
+    const kind = lowHp ? 'purple' : cycle[this.boss.patternIdx % cycle.length];
+    this.boss.patternIdx++;
+
+    const duration = kind === 'purple' ? 1.85 : 1.6;
+    const dualChoice = kind === 'purple';
+
+    this.boss.state = 'telegraph';
+    this.boss.telegraph = {
+      kind,
+      timer: duration,
+      duration,
+      progress: 0,
+      hits: 0,
+      origin: this.pos.clone(),
+      lowHp,
+      dualChoice,
+    };
+
+    sound.playTelegraph(kind);
+
+    const vis = this.telegraphVis;
+    vis.group.visible = true;
+    vis.group.position.set(this.pos.x, 0, this.pos.z);
+
+    const colorMap = {
+      gold: 0xffd166,
+      cyan: 0x5ce1e6,
+      purple: 0xc77dff,
+      red: 0xff4d4f,
+    };
+    const col = colorMap[kind];
+    vis.ring.material.color.setHex(col);
+    vis.ring.material.emissive.setHex(col);
+    vis.hazardDisc.visible = kind === 'red' || kind === 'purple';
+
+    vis.arrowGroup.visible = kind !== 'red';
+    vis.arrowGroup.rotation.y = kind === 'purple' ? -Math.PI / 2 : Math.random() < 0.5 ? -Math.PI / 2 : Math.PI / 2;
+    vis.arrowMesh.material.color.setHex(col);
+    vis.arrowMesh.material.emissive.setHex(col);
+    vis.arrowMesh2.visible = kind === 'purple';
+
+    // Dual-choice cyan arrow on the right during purple telegraphs (like original step_48!)
+    vis.altArrowGroup.visible = dualChoice;
+    vis.altArrowGroup.rotation.y = Math.PI / 2;
+  }
+
+  _resolveTelegraphSuccess(kind) {
+    if (!this.boss || !this.boss.telegraph) return;
+    const tg = this.boss.telegraph;
+    this.boss.telegraph = null;
+    this.telegraphVis.group.visible = false;
+    this.boss.state = 'staggered';
+    this.boss.stateTimer = 1.15;
+
+    const rewards = {
+      gold: { dmg: 55, pts: 2500, label: '金色回避成功！ +2,500点', flash: 'gold' },
+      cyan: { dmg: 68, pts: 3500, label: 'カウンター一撃！ +3,500点', flash: 'cyan' },
+      purple: { dmg: 110, pts: 10000, label: '紫・二段打ち決着！ +10,000点', flash: 'purple' },
+      red: { dmg: 60, pts: 2500, label: '見切り成功！ ボス怯み +2,500点', flash: 'gold' },
+    };
+    const r = rewards[kind];
+    sound.playCounterSuccess(kind === 'purple');
+    this.cb.onRumble?.(kind === 'purple' ? 0.95 : 0.65, 0.55, kind === 'purple' ? 240 : 150);
+    this.shake = Math.max(this.shake, kind === 'purple' ? 0.72 : 0.42);
+    this.hitstop = kind === 'purple' ? 0.08 : 0.04;
+    this._spawnShockwave(this.boss.pos, kind === 'purple' ? 7.8 : 5.4, kind === 'purple' ? 0xc77dff : 0xffd166, 0.42);
+    this._spawnShards(this.boss.pos, kind === 'purple' ? 0xc77dff : 0xffd166, 14);
+    this._addScore(r.pts, 'boss');
+    this.cb.onToast(r.label);
+    this.cb.onScreenFlash?.(r.flash);
+    this.colosseum.cheerBoost = 1;
+    this._damageBoss(tg.lowHp && kind === 'purple' ? this.boss.hp : r.dmg);
+  }
+
+  _resolveTelegraphFail(kind) {
+    if (!this.boss) return;
+    this.boss.telegraph = null;
+    this.telegraphVis.group.visible = false;
+    this.boss.state = 'idle';
+    this.boss.stateTimer = 1.25;
+
+    const dmg = kind === 'purple' ? 30 : 22;
+    this._damagePlayer(dmg, `${this.boss.def.name}の反撃を受けた。`);
+    this.cb.onToast(`反撃 −${dmg} HP！`);
+  }
+
+  _damageBoss(dmg) {
+    if (!this.boss || this.boss.hp <= 0) return;
+    this.boss.hp = Math.max(0, this.boss.hp - dmg);
+    this._spawnHitBurst(this.boss.pos.clone().add(new THREE.Vector3(0, 2, 0)), 0xffd166);
+    if (this.boss.hp <= 0) {
+      this._onVictory();
+    }
+  }
+
+  _damagePlayer(dmg, cause) {
+    if (this.invulnTimer > 0 || !this._isPlayable()) return;
+    this.hp = Math.max(0, this.hp - dmg);
+    this.invulnTimer = 0.78;
+    this.shake = Math.max(this.shake, 0.52);
+    sound.playPlayerHurt();
+    this.cb.onRumble?.(0.8, 0.5, 180);
+    this._spawnShockwave(this.pos, 2.5, 0xff4d4f, 0.25);
+    this.cb.onScreenFlash?.('red');
+
+    if (this.hp <= 0) {
+      this.lastCause = cause || '力尽きた。';
+      this._onGameOver();
+    }
+  }
+
+  _onVictory() {
+    this.state = 'victory';
+    this.telegraphVis.group.visible = false;
+    sound.playVictory();
+    this._addScore(this.mode === 'duel' ? 20000 : 12000, 'boss');
+    this.colosseum.cheerBoost = 1;
+    this.cb.onBattleEnd({
+      victory: true,
+      mode: this.mode,
+      bossId: this.activeBossDef.id,
+      bossName: this.activeBossDef.name,
+      weapon: this.selectedWeapon,
+      hordeScore: this.hordeScore,
+      bossScore: this.bossScore,
+      totalScore: this.hordeScore + this.bossScore,
+      kills: this.kills,
+      maxCombo: this.maxCombo,
+      max1s: this.maxKillsIn1s,
+      cause: `${this.activeBossDef.name}を撃破した！`,
+    });
+  }
+
+  _onGameOver() {
+    this.state = 'gameover';
+    this.telegraphVis.group.visible = false;
+    sound.playDefeat();
+    this.cb.onBattleEnd({
+      victory: false,
+      mode: this.mode,
+      bossId: this.activeBossDef.id,
+      bossName: this.activeBossDef.name,
+      weapon: this.selectedWeapon,
+      hordeScore: this.hordeScore,
+      bossScore: this.bossScore,
+      totalScore: this.hordeScore + this.bossScore,
+      kills: this.kills,
+      maxCombo: this.maxCombo,
+      max1s: this.maxKillsIn1s,
+      cause: this.lastCause,
+    });
+  }
+
+  // --- VFX ---
+
+  _spawnShockwave(pos, maxRadius, colorHex, duration = 0.34) {
+    const mesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.96, 30),
+      new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(pos.x, 0.09, pos.z);
+    this.vfxGroup.add(mesh);
+    this.vfxList.push({ type: 'ring', mesh, age: 0, duration, maxRadius });
+  }
+
+  _spawnSlashArc(pos, angle, radius, colorHex) {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 2.15, radius * 2.15),
+      new THREE.MeshBasicMaterial({
+        map: getBrushSlashTexture(),
+        color: colorHex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = angle - Math.PI / 2;
+    mesh.position.set(pos.x, 0.92, pos.z);
+    this.vfxGroup.add(mesh);
+    this.vfxList.push({ type: 'slash', mesh, age: 0, duration: 0.24 });
+  }
+
+  _spawnAfterimage(pos, facing) {
+    const ghost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.62, 1.55, 7),
+      new THREE.MeshBasicMaterial({
+        color: 0x88e6e4,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    ghost.position.set(pos.x, 0.9, pos.z);
+    ghost.rotation.y = facing;
+    this.vfxGroup.add(ghost);
+    this.vfxList.push({ type: 'ghost', mesh: ghost, age: 0, duration: 0.26 });
+  }
+
+  _spawnHitBurst(pos, colorHex) {
+    const mesh = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.58, 0),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending })
+    );
+    mesh.position.set(pos.x, 0.95, pos.z);
+    this.vfxGroup.add(mesh);
+    this.vfxList.push({ type: 'burst', mesh, age: 0, duration: 0.24 });
+  }
+
+  _spawnShards(pos, colorHex, count = 6) {
+    if (this.liteMode) count = Math.ceil(count / 2);
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18 + Math.random() * 0.12, 0),
+        new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.6, flatShading: true })
+      );
+      mesh.position.set(pos.x, 0.8 + Math.random() * 0.5, pos.z);
+      this.vfxGroup.add(mesh);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 4 + Math.random() * 7;
+      this.vfxList.push({
+        type: 'shard',
+        mesh,
+        vel: new THREE.Vector3(Math.cos(a) * spd, 4.5 + Math.random() * 5, Math.sin(a) * spd),
+        age: 0,
+        duration: 0.42 + Math.random() * 0.22,
+      });
+    }
+  }
+
+  _spawnLightningBeam(fromPos, toPos) {
+    const pts = [
+      new THREE.Vector3(fromPos.x, 1.2, fromPos.z),
+      new THREE.Vector3((fromPos.x + toPos.x) * 0.5 + (Math.random() - 0.5), 2.1, (fromPos.z + toPos.z) * 0.5),
+      new THREE.Vector3(toPos.x, 1.2, toPos.z),
+    ];
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x8ef7ff, transparent: true, opacity: 1 }));
+    this.vfxGroup.add(line);
+    this.vfxList.push({ type: 'line', mesh: line, age: 0, duration: 0.2 });
+  }
+
+  _getMoveVector() {
+    let x = this.touchMove.x + this.gamepadMove.x;
+    let z = this.touchMove.y + this.gamepadMove.y;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) z -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) z += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) x -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) x += 1;
+    return new THREE.Vector3(x, 0, z);
+  }
+
+  _clampArena(vec) {
+    const maxR = ARENA_RADIUS - 1.25;
+    const r = Math.hypot(vec.x, vec.z);
+    if (r > maxR) {
+      vec.x = (vec.x / r) * maxR;
+      vec.z = (vec.z / r) * maxR;
+    }
+  }
+
+  // --- MAIN LOOP ---
+
+  _loop(now) {
+    requestAnimationFrame(this._loop);
+    this.cb.onPollGamepad?.({ isPlayable: this._isPlayable(), paused: this.paused, state: this.state });
+    let dt = Math.min(0.05, (now - this._lastFrame) / 1000);
+    this._lastFrame = now;
+
+    if (this.paused) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    if (this.hitstop > 0) {
+      this.hitstop -= dt;
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    this.time += dt;
+    this.colosseum.update(this.time, dt);
+    this._updateVfx(dt);
+
+    if (this.state === 'title') {
+      this._updateTitle(dt);
+    } else if (this.state === 'countdown') {
+      this._updateCountdown(dt);
+    } else if (this._isPlayable()) {
+      this._updateBattle(dt);
+    }
+
+    this._updateCamera(dt);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _updateTitle(dt) {
+    if (this.vy !== 0 || this.hero.bodyGroup.position.y > 0) {
+      this.hero.bodyGroup.position.y += this.vy * dt;
+      this.vy -= 28 * dt;
+      if (this.hero.bodyGroup.position.y <= 0) {
+        this.hero.bodyGroup.position.y = 0;
+        this.vy = 0;
+      }
+    } else {
+      this.hero.bodyGroup.position.y = Math.sin(this.time * 2.8) * 0.06;
+    }
+    this.hero.cloakSlot.rotation.x = 0.16 + Math.sin(this.time * 3.5) * 0.08;
+
+    if (this.showcaseFocus === 'equip') {
+      this.hero.root.rotation.y = 0.28 + Math.sin(this.time * 0.9) * 0.85;
+    } else {
+      this.hero.root.rotation.y = 0.28;
+    }
+
+    if (this.attackAnimTimer > 0) {
+      this.attackAnimTimer -= dt;
+      this.hero.weaponPivot.rotation.x = Math.sin(this.attackAnimTimer * 18) * 1.45;
+    } else {
+      this.hero.weaponPivot.rotation.x = 0.22 + Math.sin(this.time * 2.2) * 0.06;
+    }
+
+    if (this.showcaseBoss) {
+      this.showcaseBoss.root.position.y = Math.sin(this.time * 2.1) * 0.12;
+      this.showcaseBoss.rightArm.rotation.x = Math.sin(this.time * 1.8) * 0.16;
+    }
+  }
+
+  _updateCountdown(dt) {
+    this.countdownTimer -= dt;
+    const progress = 1 - Math.max(0, this.countdownTimer / 2.4);
+    this.colosseum.gateBars.position.y = progress * 8.4;
+
+    const num = Math.ceil(this.countdownTimer);
+    if (num !== this.lastCountNum && num >= 1) {
+      this.lastCountNum = num;
+      sound.playCountdown(false);
+      const kanji = ['', '壱', '弐', '参'][num] || String(num);
+      this.cb.onCountdown(kanji, '結界が解かれる…');
+    }
+
+    if (this.countdownTimer <= 0) {
+      sound.playCountdown(true);
+      this.cb.onCountdown('開幕！', '');
+      setTimeout(() => this.cb.onCountdown(null), 500);
+      this.state = this.nextBattleState;
+      this.cb.onStateChange(this.state);
+
+      if (this.state === 'duel' || this.state === 'practice') {
+        this._enterBossPhase(this.activeBossDef);
+      } else {
+        this._spawnSquad();
+        this._spawnSquad();
+      }
+    }
+  }
+
+  _updateBattle(dt) {
+    this.elapsedBattle += dt;
+
+    if (this.attackHeld) {
+      this.attackHoldTime += dt;
+      if ((this.selectedWeapon === 'hammer' || this.selectedWeapon === 'bow') && this.attackHoldTime >= 0.25 && !this.chargeNotified) {
+        this.chargeNotified = true;
+        sound.playUiClick();
+      }
+    }
+
+    if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.dodgeCooldown > 0) this.dodgeCooldown -= dt;
+    if (this.attackCooldown > 0) this.attackCooldown -= dt;
+    if (this.hammerLandingWindow > 0) this.hammerLandingWindow -= dt;
+    if (this.katanaWindow > 0) this.katanaWindow -= dt;
+    if (this.bowRapidWindow > 0) this.bowRapidWindow -= dt;
+    if (this.gauntletWindow > 0) this.gauntletWindow -= dt;
+    if (this.armorBreakTimer > 0) this.armorBreakTimer -= dt;
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    // Consume buffered inputs on first ready frame!
+    if (this.dodgeBuffer > 0) {
+      this.dodgeBuffer -= dt;
+      if (this.dodgeCooldown <= 0 && this.dodgeTimer <= 0) {
+        this._executeDodge();
+      }
+    }
+    if (this.attackBuffer > 0) {
+      this.attackBuffer -= dt;
+      if (this.attackCooldown <= 0) {
+        this._executeImmediateAttack();
+      }
+    }
+
+    // Update Hero 3D Charge / Timing Ring
+    const showCharge = (this.attackHeld && (this.selectedWeapon === 'hammer' || this.selectedWeapon === 'bow')) || this.hammerLandingWindow > 0;
+    this.hero.chargeRing.visible = showCharge;
+    if (showCharge) {
+      if (this.hammerLandingWindow > 0) {
+        const s = 1.0 + Math.sin(this.time * 28) * 0.14;
+        this.hero.chargeRing.scale.setScalar(s);
+        this.hero.chargeRing.material.color.setHex(0xffd166);
+        this.hero.chargeRing.material.emissive.setHex(0xffb703);
+      } else {
+        const ratio = Math.min(1, this.attackHoldTime / 0.25);
+        this.hero.chargeRing.scale.setScalar(0.65 + ratio * 0.5);
+        const col = ratio >= 1 ? 0xffd166 : 0x5ce1e6;
+        this.hero.chargeRing.material.color.setHex(col);
+        this.hero.chargeRing.material.emissive.setHex(col);
+      }
+    }
+
+    // Movement & Leap
+    if (this.dodgeTimer > 0) {
+      this.dodgeTimer -= dt;
+      this.dodgeGhostTimer = (this.dodgeGhostTimer || 0) - dt;
+      if (this.dodgeGhostTimer <= 0) {
+        this.dodgeGhostTimer = 0.065;
+        this._spawnAfterimage(this.pos, this.facing);
+      }
+      this.pos.addScaledVector(this.dodgeDir, 20.5 * dt);
+    } else if (this.hammerLeaping) {
+      this.pos.addScaledVector(this.vel, dt);
+      this.hero.bodyGroup.position.y += this.vy * dt;
+      this.vy -= 30 * dt;
+      if (this.hero.bodyGroup.position.y <= 0) {
+        this.hero.bodyGroup.position.y = 0;
+        this.vy = 0;
+        this._hammerLandImpact();
+      }
+    } else {
+      const move = this._getMoveVector();
+      if (move.lengthSq() > 0.01) {
+        move.normalize();
+        const speed = this.attackHeld ? 5.6 : 9.0;
+        this.pos.addScaledVector(move, speed * dt);
+        this.facing = Math.atan2(move.x, move.z);
+        this.hero.leftLeg.rotation.x = Math.sin(this.time * 16) * 0.55;
+        this.hero.rightLeg.rotation.x = -Math.sin(this.time * 16) * 0.55;
+      } else {
+        this.hero.leftLeg.rotation.x *= 0.8;
+        this.hero.rightLeg.rotation.x *= 0.8;
+      }
+    }
+    this._clampArena(this.pos);
+
+    this.hero.root.position.copy(this.pos);
+    this.hero.root.rotation.y = this.facing;
+    this.hero.cloakSlot.rotation.x = 0.2 + Math.sin(this.time * 8) * 0.1;
+
+    if (this.attackAnimTimer > 0) {
+      this.attackAnimTimer -= dt;
+      const swing = Math.sin(this.attackAnimTimer * 24);
+      this.hero.weaponPivot.rotation.x = -0.95 + swing * 1.75;
+      // Full-body squash-and-stretch + dynamic torso twist!
+      this.hero.bodyGroup.rotation.y = swing * 0.42;
+      this.hero.bodyGroup.scale.set(1 + Math.abs(swing) * 0.08, 1 - Math.abs(swing) * 0.08, 1 + Math.abs(swing) * 0.08);
+    } else if (!this.attackHeld) {
+      this.hero.weaponPivot.rotation.x *= 0.82;
+      this.hero.bodyGroup.rotation.y *= 0.78;
+      this.hero.bodyGroup.scale.lerp(new THREE.Vector3(1, 1, 1), 0.25);
+    }
+
+    // Projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      p.pos.addScaledVector(p.dir, p.speed * dt);
+      p.mesh.position.copy(p.pos);
+
+      let remove = p.life <= 0 || Math.hypot(p.pos.x, p.pos.z) > ARENA_RADIUS + 1;
+      for (const e of [...this.enemies]) {
+        if (!e.dead && !p.hitSet.has(e) && p.pos.distanceTo(e.pos) < e.radius + 0.95) {
+          p.hitSet.add(e);
+          if (p.piercing) {
+            e.markedTimer = 1.65;
+            this._spawnShockwave(e.pos, 1.9, 0xffd166, 0.2);
+          }
+          this._hitEnemy(e, p.damage, 2.2, p.pos, p.piercing);
+          if (!p.piercing) {
+            remove = true;
+            break;
+          }
+        }
+      }
+      if (this.boss && !p.hitSet.has(this.boss) && p.pos.distanceTo(this.boss.pos) < 2.5) {
+        p.hitSet.add(this.boss);
+        this._damageBoss(Math.round(p.damage * 0.55));
+        if (!p.piercing) remove = true;
+      }
+
+      if (remove) {
+        this.vfxGroup.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Horde phase logic
+    if (this.state === 'horde') {
+      this.waveTimer -= dt;
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        this._spawnSquad();
+        this.spawnTimer = this.waveTimer < 18 ? 1.55 : 2.15;
+      }
+
+      for (const e of this.enemies) {
+        if (e.hitSquash > 0) {
+          e.hitSquash = Math.max(0, e.hitSquash - dt * 7);
+          const baseS = e.type === 'armored' ? 1.36 : e.type === 'bomber' ? 1.08 : e.type === 'runner' ? 0.96 : 1.0;
+          e.mesh.root.scale.set(baseS * (1 + e.hitSquash * 0.22), baseS * (1 - e.hitSquash * 0.24), baseS * (1 + e.hitSquash * 0.22));
+        }
+        if (e.markedTimer > 0) {
+          e.markedTimer -= dt;
+          e.mesh.head.material.emissive.setHex(0xffc43d);
+          e.mesh.head.material.emissiveIntensity = 1.25;
+          continue;
+        } else if (e.flashTimer > 0) {
+          e.flashTimer -= dt;
+          e.mesh.head.material.emissive.setHex(0xffffff);
+          e.mesh.head.material.emissiveIntensity = 1.2;
+        } else {
+          e.mesh.head.material.emissive.setHex(e.type === 'bomber' ? 0xff4500 : 0x000000);
+          e.mesh.head.material.emissiveIntensity = e.type === 'bomber' ? 0.75 : 0;
+        }
+
+        const toHero = this.pos.clone().sub(e.pos).setY(0);
+        const dist = toHero.length();
+        if (dist > 0.01) {
+          toHero.divideScalar(dist);
+          if (dist > e.radius + 0.72) {
+            e.pos.addScaledVector(toHero, e.speed * dt);
+          } else {
+            e.attackCd -= dt;
+            if (e.attackCd <= 0) {
+              e.attackCd = 0.95;
+              const nameMap = { soldier: '足軽霊', runner: '烏天狗', armored: '大鎧武者', bomber: '提灯鬼' };
+              this._damagePlayer(e.damage, `${nameMap[e.type]}に追いつかれた。`);
+            }
+          }
+          e.mesh.root.rotation.y = Math.atan2(toHero.x, toHero.z);
+        }
+        e.mesh.root.position.set(e.pos.x, Math.abs(Math.sin(this.time * 9 + e.phase)) * 0.14, e.pos.z);
+      }
+
+      if (this.waveTimer <= 0) {
+        this.state = 'boss';
+        this._enterBossPhase(this.activeBossDef);
+      }
+    }
+
+    if (this.boss && (this.state === 'boss' || this.state === 'duel' || this.state === 'practice')) {
+      this._updateBoss(dt);
+    }
+
+    this._pushHud();
+  }
+
+  _updateBoss(dt) {
+    const b = this.boss;
+    const toHero = this.pos.clone().sub(b.pos).setY(0);
+    const dist = toHero.length();
+    if (dist > 0.01) {
+      b.mesh.root.rotation.y = Math.atan2(toHero.x, toHero.z);
+    }
+
+    if (b.state === 'idle') {
+      b.stateTimer -= dt;
+      if (dist > 6.5) {
+        b.pos.addScaledVector(toHero.normalize(), 3.6 * dt);
+      }
+      b.mesh.root.position.set(b.pos.x, Math.abs(Math.sin(this.time * 4)) * 0.18, b.pos.z);
+      b.mesh.rightArm.rotation.x = Math.sin(this.time * 3.5) * 0.25;
+      if (b.stateTimer <= 0) {
+        this._startBossTelegraph();
+      }
+    } else if (b.state === 'telegraph' && b.telegraph) {
+      const tg = b.telegraph;
+      tg.timer -= dt;
+      tg.progress = 1 - Math.max(0, tg.timer / tg.duration);
+
+      if (tg.kind !== 'red') {
+        this.telegraphVis.group.position.set(this.pos.x, 0, this.pos.z);
+      } else {
+        if (this.pos.distanceTo(tg.origin) > 3.2 && this.dodgeTimer <= 0) {
+          this._resolveTelegraphSuccess('red');
+          return;
+        }
+      }
+
+      const pulse = 1 + Math.sin(this.time * 24) * 0.07;
+      this.telegraphVis.ring.scale.setScalar(pulse);
+      this.telegraphVis.hazardDisc.rotation.z = this.time * 0.55;
+      b.mesh.rightArm.rotation.x = -1.25 * tg.progress;
+
+      if (tg.timer <= 0) {
+        this._resolveTelegraphFail(tg.kind);
+      }
+    } else if (b.state === 'staggered') {
+      b.stateTimer -= dt;
+      b.mesh.root.position.set(b.pos.x + Math.sin(this.time * 45) * 0.12, 0, b.pos.z);
+      if (b.stateTimer <= 0) {
+        b.state = 'idle';
+        b.stateTimer = 1.1;
+      }
+    }
+  }
+
+  _updateVfx(dt) {
+    for (let i = this.vfxList.length - 1; i >= 0; i--) {
+      const v = this.vfxList[i];
+      v.age += dt;
+      const t = Math.min(1, v.age / v.duration);
+      if (v.type === 'ring') {
+        const s = 0.5 + t * v.maxRadius;
+        v.mesh.scale.setScalar(s);
+        v.mesh.material.opacity = (1 - t) * 0.92;
+      } else if (v.type === 'slash') {
+        v.mesh.scale.setScalar(0.8 + t * 0.5);
+        v.mesh.material.opacity = 1 - t;
+      } else if (v.type === 'burst') {
+        v.mesh.scale.setScalar(1 + t * 1.7);
+        v.mesh.material.opacity = 1 - t;
+      } else if (v.type === 'shard') {
+        v.mesh.position.addScaledVector(v.vel, dt);
+        v.vel.y -= 18 * dt;
+        v.mesh.rotation.x += dt * 9;
+        v.mesh.rotation.y += dt * 7;
+        v.mesh.scale.setScalar(1 - t);
+      } else if (v.type === 'dying') {
+        v.mesh.position.addScaledVector(v.vel, dt);
+        v.vel.y -= 24 * dt;
+        v.mesh.rotation.y += v.spin * dt;
+        v.mesh.rotation.x += v.spin * 0.6 * dt;
+        v.mesh.scale.setScalar(Math.max(0.01, v.baseScale * (1 - t * 0.95)));
+      } else if (v.type === 'ghost') {
+        v.mesh.material.opacity = (1 - t) * 0.55;
+        v.mesh.scale.setScalar(1 + t * 0.25);
+      } else if (v.type === 'line') {
+        v.mesh.material.opacity = 1 - t;
+      }
+      if (t >= 1) {
+        this.vfxGroup.remove(v.mesh);
+        if (v.type !== 'dying') {
+          v.mesh.geometry?.dispose();
+          v.mesh.material?.dispose();
+        }
+        this.vfxList.splice(i, 1);
+      }
+    }
+  }
+
+  _updateCamera(dt) {
+    const targetPos = new THREE.Vector3();
+    const lookAt = new THREE.Vector3();
+
+    if (this.state === 'title') {
+      if (this.showcaseFocus === 'equip') {
+        targetPos.set(-1.5, 2.5, -7.2);
+        lookAt.set(-2.3, 1.5, -11.5);
+      } else if (this.showcaseFocus === 'duel') {
+        targetPos.set(0.5, 4.6, -13.5);
+        lookAt.set(0.4, 2.8, -23.2);
+      } else {
+        targetPos.set(0.35, 3.65, -3.2);
+        lookAt.set(-0.15, 2.8, -15.6);
+      }
+    } else if (this.cameraMode === 'topdown') {
+      targetPos.set(this.pos.x * 0.65, 22, this.pos.z * 0.65 + 11.5);
+      lookAt.set(this.pos.x * 0.6, 0.5, this.pos.z * 0.6 - 1.5);
+    } else {
+      if (this.boss && (this.state === 'boss' || this.state === 'duel' || this.state === 'practice')) {
+        targetPos.set(this.pos.x * 0.58, 12.6, this.pos.z + 13.4);
+        lookAt.set((this.pos.x + this.boss.pos.x) * 0.5, 1.5, (this.pos.z + this.boss.pos.z) * 0.5 - 1.0);
+      } else {
+        targetPos.set(this.pos.x * 0.72, 13.8, this.pos.z + 12.6);
+        lookAt.set(this.pos.x * 0.75, 0.8, this.pos.z - 2.2);
+      }
+    }
+
+    this.camera.position.lerp(targetPos, Math.min(1, dt * 6.5));
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt * 2.4);
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.9;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.9;
+    }
+    this.camera.lookAt(lookAt);
+  }
+
+  _pushHud() {
+    const mult = this.combo >= 60 ? 4 : this.combo >= 30 ? 3 : this.combo >= 12 ? 2 : 1;
+    let gauge = '';
+    if (this.selectedWeapon === 'gauntlet') {
+      gauge = `霊気 ${'◆'.repeat(this.gauntletChi)}${'◇'.repeat(2 - this.gauntletChi)}`;
+    } else if (this.selectedWeapon === 'katana') {
+      gauge = `満月桜斬 ${'◆'.repeat(this.katanaFullCombos)}${'◇'.repeat(3 - this.katanaFullCombos)}`;
+    } else if (this.selectedWeapon === 'hammer' && this.hammerLandingWindow > 0) {
+      gauge = '⚡ 地鳴り余波受付中！';
+    } else if (this.selectedWeapon === 'bow' && this.bowRapidWindow > 0) {
+      gauge = `⚡ 連射滅却受付 (${this.bowRapidCount}/2)`;
+    }
+
+    this.cb.onHudUpdate({
+      hp: Math.ceil(this.hp),
+      maxHp: this.maxHp,
+      score: this.hordeScore + this.bossScore,
+      level: this.level,
+      kills: this.kills,
+      timer: this.state === 'horde' ? Math.max(0, Math.ceil(this.waveTimer)) : Math.floor(this.elapsedBattle),
+      isCountdownTimer: this.state === 'horde',
+      combo: this.combo,
+      comboMult: mult,
+      armorBreak: this.armorBreakTimer > 0,
+      fireLv: this.fireLv,
+      lightningLv: this.lightningLv,
+      gauge,
+      boss: this.boss
+        ? {
+            name: this.boss.def.name,
+            hp: this.boss.hp,
+            maxHp: this.boss.maxHp,
+            telegraph: this.boss.telegraph,
+          }
+        : null,
+    });
+  }
+}

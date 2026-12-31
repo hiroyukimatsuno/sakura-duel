@@ -1,0 +1,152 @@
+export const WEAPONS = {
+  hammer: {
+    id: 'hammer',
+    name: '鬼金棒',
+    forgedName: '紅蓮鬼金棒',
+    en: 'KANABO',
+    testLabel: '試し打ち　跳躍 → 着地で再タップ',
+    shortDesc: '跳躍叩きつけ＆着地の瞬間に再タップで「地鳴り余波」（+4,000点）。長押しで足元強打。',
+    color: '#e86842',
+    pips: 2,
+  },
+  katana: {
+    id: 'katana',
+    name: '桜名刀',
+    forgedName: '桜吹雪',
+    en: 'KATANA',
+    testLabel: '試し打ち　拍子よく3連タップ',
+    shortDesc: '拍子よく3連斬りで「桜一閃」（+1,200点）。3連続コンボで「満月桜斬」（+2,400点）＆回避短縮。',
+    color: '#f598b3',
+    pips: 3,
+  },
+  bow: {
+    id: 'bow',
+    name: '破魔弓',
+    forgedName: '蒼月破魔弓',
+    en: 'YUMI',
+    testLabel: '試し打ち　長押し破魔矢 → 2連速射',
+    shortDesc: '長押し満引きで妖を金色に封じ、続く2連タップで「連射滅却」（+3,600点）！',
+    color: '#7cd8d6',
+    pips: 2,
+  },
+  gauntlet: {
+    id: 'gauntlet',
+    name: '雷籠手',
+    forgedName: '鳴神の籠手',
+    en: 'KOTE',
+    testLabel: '試し打ち　3連打 → 雷神解放',
+    shortDesc: '複数撃破で霊気◆を蓄積。3連打で「百花連打」、霊気満タンで「鳴神掌」（+10,000点）！',
+    color: '#b892ff',
+    pips: 2,
+  },
+};
+
+export const WEAPON_ORDER = ['hammer', 'katana', 'bow', 'gauntlet'];
+
+export const BOSSES = [
+  {
+    id: 'shuten_oni',
+    name: '大鬼・酒呑童子',
+    title: '紅桜の鬼王',
+    strategy: '金棒を金色回避 ＞ 懐へ一撃 ＞ 紫で二段打ち',
+    hp: 360,
+    color: 0xd9483b,
+    accent: 0xf2c97d,
+    armorColor: 0x3b4861,
+    scale: 1.5,
+    helmetReward: 'tengu_mask',
+    type: 'oni',
+  },
+  {
+    id: 'kyubi_fox',
+    name: '九尾の蒼狐・玉藻',
+    title: '月夜の妖狐',
+    strategy: '狐火の円から離脱 ＞ 尾を斬る ＞ 紫で二段打ち',
+    hp: 340,
+    color: 0x4ca6c9,
+    accent: 0x9cf0ee,
+    armorColor: 0xeae4d8,
+    scale: 1.44,
+    helmetReward: 'dragon_mask',
+    type: 'fox',
+  },
+  {
+    id: 'kurama_tengu',
+    name: '大天狗・鞍馬',
+    title: '嵐山の覇者',
+    strategy: '烈風を金色回避 ＞ 翼を折る ＞ 紫で二段打ち',
+    hp: 390,
+    color: 0x8f4cb8,
+    accent: 0xf5cc7a,
+    armorColor: 0x3a324d,
+    scale: 1.56,
+    helmetReward: 'hannya_mask',
+    type: 'tengu',
+  },
+];
+
+export const HELMETS = [
+  {
+    id: 'default_helm',
+    name: '白狐の面',
+    desc: '初期装備。朱の隈取を施した縁起の良い白狐面。',
+    unlockText: '初期解放',
+    color: 0xf7f2e8,
+    accent: 0xd9483b,
+    kind: 'kitsune',
+  },
+  {
+    id: 'tengu_mask',
+    name: '紅天狗の面',
+    desc: '大鬼・酒呑童子を退けた証の朱塗り天狗面。',
+    unlockText: '大鬼・酒呑童子を撃破',
+    color: 0xc93b32,
+    accent: 0xf2c97d,
+    kind: 'tengu',
+  },
+  {
+    id: 'dragon_mask',
+    name: '蒼龍の面',
+    desc: '九尾の蒼狐を一騎討ちで制した証の瑠璃面。',
+    unlockText: '九尾の蒼狐を撃破',
+    color: 0x3a7ca5,
+    accent: 0x9cf0ee,
+    kind: 'dragon',
+  },
+  {
+    id: 'hannya_mask',
+    name: '金般若の面',
+    desc: '大天狗・鞍馬を一騎討ちで制した証の金箔面。',
+    unlockText: '大天狗・鞍馬を撃破',
+    color: 0xdeb45a,
+    accent: 0xb82e2e,
+    kind: 'hannya',
+  },
+];
+
+export const CLOAKS = [
+  {
+    id: 'crimson_cloak',
+    name: '紅桜の羽織',
+    desc: '朱と藍に桜紋をあしらった神楽舞の羽織。',
+    unlockText: '初期解放',
+    color: 0xb83846,
+    starry: false,
+  },
+  {
+    id: 'starry_cloak',
+    name: '星月夜の羽織',
+    desc: '一騎討ち制覇者に贈られる、金箔の星が瞬く濃藍の羽織。',
+    unlockText: '一騎討ちを1回制覇',
+    color: 0x1d274d,
+    starry: true,
+  },
+];
+
+export const DEFAULT_LEADERBOARD = [
+  { name: '桜夜の剣客', weapon: '桜名刀', score: 94200, kills: 148, max1s: 42, comment: '満月桜斬と紫二段打ちが爽快！' },
+  { name: '鬼斬り源太', weapon: '鬼金棒', score: 81600, kills: 132, max1s: 51, comment: '着地余波で妖を一掃するのが最高' },
+  { name: '月影の巫女', weapon: '破魔弓', score: 73400, kills: 118, max1s: 36, comment: '破魔矢からの連射滅却が強い' },
+  { name: '鳴神の陣八', weapon: '雷籠手', score: 65800, kills: 109, max1s: 39, comment: '霊気満タンの鳴神掌が気持ちいい' },
+  { name: '見習い陰陽師', weapon: '鬼金棒', score: 41200, kills: 76, max1s: 24, comment: 'まずは酒呑童子と稽古から！' },
+];

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>紅桜の舞殿 — SAKURA DUEL</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@500;700;900&family=Shippori+Mincho:wght@600;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+    <div id="washi-overlay" class="washi-overlay"></div>
+
+    <!-- Title Overlay -->
+    <div id="title-screen" class="overlay">
+      <header class="top-bar">
+        <div class="brand">
+          <div class="brand-row">
+            <span class="hanko-stamp">桜夜</span>
+            <div>
+              <h1 class="game-title">紅桜の舞殿</h1>
+              <span class="game-subtitle">SAKURA DUEL — 水彩妖異絵巻</span>
+            </div>
+          </div>
+        </div>
+        <div class="top-pills">
+          <span id="gamepad-pill" class="pill-btn gamepad-pill hidden">🎮 コントローラー</span>
+          <button id="btn-equip" class="pill-btn" type="button">
+            <span class="pill-icon">🦊</span> 装束 <span id="pill-helm-count" class="pill-badge">1/4</span>
+          </button>
+          <button id="btn-sound" class="pill-btn" type="button">音 ♪ ON</button>
+          <button id="btn-settings" class="pill-btn icon-only" type="button" title="設定">•••</button>
+        </div>
+      </header>
+
+      <aside class="weapon-card">
+        <div class="card-header">
+          <h2>得物を選ぶ</h2>
+          <button id="btn-howto" class="link-btn" type="button">▶ 遊び方</button>
+        </div>
+
+        <div id="weapon-grid" class="weapon-grid"></div>
+
+        <div id="weapon-desc" class="weapon-desc"></div>
+
+        <button id="btn-test-strike" class="test-strike-btn" type="button">
+          <span id="test-pips" class="pips">◇◇</span>
+          <span id="test-label">試し打ち　跳躍 → 着地で再タップ</span>
+        </button>
+
+        <div class="best-row">
+          <span>自己最高 <strong id="best-score">0</strong>点</span>
+          <span>1秒最多 <strong id="best-1s">0</strong>体</span>
+        </div>
+
+        <button id="btn-start-arena" class="cta-gold-btn" type="button">舞殿に立つ</button>
+
+        <div class="sub-links">
+          <button id="btn-duel-mode" class="sub-link" type="button">⚔ 一騎討ち</button>
+          <button id="btn-practice-mode" class="sub-link accent-purple" type="button">» 酒呑童子と稽古</button>
+          <button id="btn-records" class="sub-link" type="button">戦績絵巻</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Countdown Overlay -->
+    <div id="countdown-overlay" class="center-banner hidden">
+      <div id="countdown-text" class="countdown-num">参</div>
+      <div id="countdown-sub" class="countdown-sub">結界が解かれる…</div>
+    </div>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top-left">
+        <div class="hp-header">
+          <span class="hp-label">体力</span>
+          <span id="hud-hp-text" class="hp-val">120 / 120</span>
+        </div>
+        <div class="hp-bar-track">
+          <div id="hud-hp-fill" class="hp-bar-fill"></div>
+        </div>
+        <div class="hud-stats-card">
+          <div id="hud-score" class="hud-score">0点</div>
+          <div id="hud-procs" class="hud-procs"></div>
+          <div class="hud-meta">
+            <span id="hud-level">段位 1</span>
+            <span id="hud-kills">0体</span>
+            <span id="hud-timer">0:45</span>
+          </div>
+          <div id="hud-weapon-gauge" class="hud-weapon-gauge"></div>
+        </div>
+      </div>
+
+      <!-- Boss Telegraph / Phase Banner -->
+      <div id="boss-banner" class="boss-banner hidden">
+        <div id="boss-banner-title" class="boss-banner-title">大鬼・酒呑童子</div>
+        <div class="boss-hp-track">
+          <div id="boss-hp-fill" class="boss-hp-fill"></div>
+        </div>
+        <div id="boss-telegraph-hint" class="boss-telegraph-hint hidden"></div>
+        <div id="boss-telegraph-bar-wrap" class="telegraph-bar-wrap hidden">
+          <div id="boss-telegraph-bar" class="telegraph-bar-fill"></div>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <button id="btn-pause" class="pause-btn" type="button" title="一時停止">II</button>
+        <div id="combo-badge" class="combo-badge hidden">
+          <span id="combo-num" class="combo-num">0</span>
+          <span class="combo-label">連撃</span>
+          <span id="combo-mult" class="combo-mult">×1</span>
+        </div>
+      </div>
+
+      <div id="floating-feed" class="floating-feed"></div>
+
+      <div class="hud-bottom-right">
+        <div id="multikill-popup" class="multikill-popup hidden"></div>
+      </div>
+
+      <div class="hud-bottom-center">
+        <button id="btn-key-attack" class="keycap-btn" type="button">
+          <span id="keycap-attack-key" class="keycap-key">SPACE</span>
+          <span class="keycap-label">斬撃</span>
+        </button>
+        <button id="btn-key-dodge" class="keycap-btn" type="button">
+          <span id="keycap-dodge-key" class="keycap-key">SHIFT</span>
+          <span class="keycap-label">見切り回避</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal Backdrop & Dialogs -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <!-- How to Play -->
+      <div id="modal-howto" class="modal-card hidden">
+        <div class="modal-head">
+          <h3>遊び方・武芸の極意</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body howto-body">
+          <div class="howto-section">
+            <h4>基本操作（キーボード / コントローラー対応）</h4>
+            <p><strong>移動:</strong> WASD / 矢印キー / 左スティック・十字キー<br /><strong>攻撃:</strong> SPACE / クリック / A(×)・X(□)・R1・R2（タップ・長押し）<br /><strong>回避:</strong> SHIFT / 右クリック / B(○)・L1・L2<br /><strong>一時停止:</strong> ESC / START(OPTIONS)　※タイトル画面ではL1/R1で得物切替、X/Yで試し打ち</p>
+          </div>
+          <div class="howto-section">
+            <h4>4つの和の得物</h4>
+            <ul>
+              <li><strong>鬼金棒:</strong> タップで跳躍叩きつけ、長押しで足元強打。着地の瞬間に再タップで<strong>地鳴り余波（+4,000点）</strong>！</li>
+              <li><strong>桜名刀:</strong> 拍子よく3連斬りで<strong>桜一閃（+1,200点）</strong>。3連続コンボで<strong>満月桜斬（+2,400点）</strong>＆回避短縮！</li>
+              <li><strong>破魔弓:</strong> 長押し満引きの<strong>破魔矢</strong>で妖を金色に封じ、続く2連タップで<strong>連射滅却（+3,600点）</strong>！</li>
+              <li><strong>雷籠手:</strong> 複数ヒットで<strong>霊気 ◆</strong>を蓄積（最大2）。3連打で<strong>百花連打</strong>、霊気最大で<strong>鳴神掌（+10,000点）</strong>！</li>
+            </ul>
+          </div>
+          <div class="howto-section">
+            <h4>大妖戦の床予兆（結界紋）</h4>
+            <ul>
+              <li><span class="tag-gold">金色の紋</span>：金色の瞬間に<strong>SHIFT回避</strong>で受け流す</li>
+              <li><span class="tag-cyan">浅葱の紋</span>：<strong>SPACE一撃</strong>でカウンター</li>
+              <li><span class="tag-purple">紫の二連紋</span>：<strong>勝負 +1万</strong>！<strong>SPACE二段打ち</strong>（右＋SPACEで安全な一撃も可）</li>
+              <li><span class="tag-red">朱の危険円</span>：回避を使わず歩いて外へ出て大妖を怯ませる</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- Equipment -->
+      <div id="modal-equip" class="modal-card hidden">
+        <div class="modal-head">
+          <h3>装束 — お面と羽織</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">※ 装束の変更は見た目のみです。大妖撃破や一騎討ち制覇で解放されます。</p>
+          <h4 class="sub-heading">お面を選ぶ</h4>
+          <div id="helmet-list" class="equip-grid"></div>
+          <h4 class="sub-heading">羽織を選ぶ</h4>
+          <div id="cloak-list" class="equip-grid"></div>
+        </div>
+      </div>
+
+      <!-- Duel Mode Select -->
+      <div id="modal-duel" class="modal-card hidden">
+        <div class="modal-head">
+          <h3>一騎討ち — 無傷で大妖に挑む</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">一撃でも受ければ敗北の真剣勝負。制覇すると専用のお面や「星月夜の羽織」が解放されます。</p>
+          <div id="boss-select-list" class="boss-select-list"></div>
+        </div>
+      </div>
+
+      <!-- Records / Leaderboard -->
+      <div id="modal-records" class="modal-card hidden">
+        <div class="modal-head">
+          <h3>戦績絵巻・番付</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <div id="records-summary" class="records-summary"></div>
+          <div id="leaderboard-list" class="leaderboard-list"></div>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div id="modal-settings" class="modal-card small-modal hidden">
+        <div class="modal-head">
+          <h3>設定</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body settings-body">
+          <button id="btn-setting-sound" class="menu-btn" type="button">サウンド: ON</button>
+          <button id="btn-setting-lite" class="menu-btn" type="button">軽量表示: OFF</button>
+          <button id="btn-setting-cam" class="menu-btn" type="button">カメラ視点: 背後アクション</button>
+          <button id="btn-setting-reset" class="menu-btn danger-btn" type="button">記録を初期化</button>
+        </div>
+      </div>
+
+      <!-- Pause Menu -->
+      <div id="modal-pause" class="modal-card small-modal hidden">
+        <div class="modal-head">
+          <h3>一時停止</h3>
+        </div>
+        <div class="modal-body settings-body">
+          <button id="btn-resume" class="cta-gold-btn" type="button">続ける</button>
+          <button id="btn-pause-cam" class="menu-btn" type="button">視点を俯瞰に変更</button>
+          <button id="btn-pause-lite" class="menu-btn" type="button">軽量表示: OFF</button>
+          <button id="btn-pause-sound" class="menu-btn" type="button">音 ♪ ON</button>
+          <button id="btn-pause-howto" class="menu-btn" type="button">▶ 操作・武芸の極意</button>
+          <button id="btn-pause-quit" class="menu-btn danger-btn" type="button">舞殿を出る</button>
+        </div>
+      </div>
+
+      <!-- Result / Game Over -->
+      <div id="modal-result" class="modal-card hidden">
+        <div class="modal-head">
+          <h3 id="result-title">決闘終幕</h3>
+        </div>
+        <div class="modal-body result-body">
+          <div id="result-cause" class="result-cause"></div>
+          <div class="result-score-box">
+            <div class="result-total-label">総合得点</div>
+            <div id="result-total-score" class="result-total-score">0点</div>
+            <div id="result-breakdown" class="result-breakdown">妖の群れ 0 ＋ 大妖 0</div>
+          </div>
+          <div id="result-stats" class="result-stats-grid"></div>
+          <div id="result-tip" class="result-tip"></div>
+          <div id="result-unlock" class="result-unlock hidden"></div>
+
+          <div id="result-save-form" class="result-save-form">
+            <input id="input-player-name" type="text" maxlength="16" placeholder="名乗り（例：桜夜の剣客）" />
+            <input id="input-player-comment" type="text" maxlength="32" placeholder="ひとこと" />
+            <button id="btn-save-record" class="menu-btn" type="button">番付に記す</button>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-retry" class="cta-gold-btn" type="button">もう一度挑む</button>
+            <button id="btn-result-title" class="menu-btn" type="button">表題へ</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
