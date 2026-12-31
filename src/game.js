@@ -220,6 +220,7 @@ export class CrimsonCrestGame {
     // Weapon-specific states
     this.hammerLandingWindow = 0;
     this.hammerLeaping = false;
+    this.hammerSlamTimer = 0;
     this.katanaStep = 0;
     this.katanaWindow = 0;
     this.katanaFullCombos = 0;
@@ -662,9 +663,10 @@ export class CrimsonCrestGame {
 
   _hammerLeapSlam() {
     this.attackCooldown = 0.42;
-    this.attackAnimTimer = 0.36;
+    this.attackAnimTimer = 0;
+    this.hammerSlamTimer = 0;
     this.hammerLeaping = true;
-    this.vy = 10.4;
+    this.vy = 10.6;
     const fwd = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
     this.vel.copy(fwd.multiplyScalar(11.8));
     sound.playDodge();
@@ -672,13 +674,15 @@ export class CrimsonCrestGame {
 
   _hammerLandImpact() {
     this.hammerLeaping = false;
+    this.hammerSlamTimer = 0.32; // Hold club visibly planted into the ground in front of hero!
     sound.playHammerSlam(false);
     this.cb.onRumble?.(0.55, 0.35, 130);
-    this.shake = Math.max(this.shake, 0.36);
-    this._spawnShockwave(this.pos, 5.0, 0xff922b);
-    this._spawnGroundCrack(this.pos, 4.4);
-    this._spawnShards(this.pos, 0xffb703, 7);
-    const hits = this._damageArea(this.pos, 5.0, 48, 5.8, true);
+    this.shake = Math.max(this.shake, 0.4);
+    const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
+    this._spawnShockwave(impactPos, 5.0, 0xff922b);
+    this._spawnGroundCrack(impactPos, 4.4);
+    this._spawnShards(impactPos, 0xffb703, 9);
+    const hits = this._damageArea(impactPos, 5.0, 48, 5.8, true);
     if (hits >= 2) {
       this._hammerAftershock(true);
     } else {
@@ -688,16 +692,18 @@ export class CrimsonCrestGame {
   }
 
   _hammerAftershock(auto = false) {
+    this.hammerSlamTimer = 0.36;
     sound.playHammerSlam(true);
     this.cb.onRumble?.(0.85, 0.6, 220);
     this.shake = Math.max(this.shake, 0.58);
     this.hitstop = 0.05;
-    this._spawnShockwave(this.pos, 7.6, 0xffd166, 0.42);
-    this._spawnGroundCrack(this.pos, 6.8);
-    this._spawnShards(this.pos, 0xffd166, 14);
-    this._damageArea(this.pos, 7.6, 72, 9.0, true);
+    const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.6, 0, Math.cos(this.facing) * 1.6));
+    this._spawnShockwave(impactPos, 7.6, 0xffd166, 0.42);
+    this._spawnGroundCrack(impactPos, 6.8);
+    this._spawnShards(impactPos, 0xffd166, 14);
+    this._damageArea(impactPos, 7.6, 72, 9.0, true);
     this._addScore(4000, 'horde');
-    this._emitFloatText(this.pos, '地鳴り余波 +4,000', '#ffd166');
+    this._emitFloatText(impactPos, '地鳴り余波 +4,000', '#ffd166');
     this.cb.onToast(auto ? '大余波自動発動！ +4,000点' : '着地余波成功！ +4,000点');
     this.cb.onScreenFlash?.('gold');
     this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.55);
@@ -705,12 +711,14 @@ export class CrimsonCrestGame {
 
   _hammerHeavySlam() {
     this.attackCooldown = 0.52;
-    this.attackAnimTimer = 0.38;
+    this.hammerSlamTimer = 0.38;
     sound.playHammerSlam(true);
-    this.shake = Math.max(this.shake, 0.5);
-    this._spawnShockwave(this.pos, 6.4, 0xff6b2b, 0.38);
-    this._spawnShards(this.pos, 0xff7b24, 12);
-    this._damageArea(this.pos, 6.4, 76, 8.0, true);
+    this.shake = Math.max(this.shake, 0.52);
+    const impactPos = this.pos.clone().add(new THREE.Vector3(Math.sin(this.facing) * 1.7, 0, Math.cos(this.facing) * 1.7));
+    this._spawnShockwave(impactPos, 6.4, 0xff6b2b, 0.38);
+    this._spawnGroundCrack(impactPos, 5.6);
+    this._spawnShards(impactPos, 0xff7b24, 12);
+    this._damageArea(impactPos, 6.4, 76, 8.0, true);
   }
 
   _katanaStrike() {
@@ -1881,9 +1889,12 @@ export class CrimsonCrestGame {
       this.pos.addScaledVector(this.vel, dt);
       this.hero.bodyGroup.position.y += this.vy * dt;
       this.vy -= 32 * dt;
-      this.hero.bodyGroup.rotation.x = -0.25 + (1 - Math.max(0, this.vy / 10)) * 0.55;
-      this.hero.rightArm.rotation.x = -2.2;
-      this.hero.leftArm.rotation.x = -1.6;
+      // Overhead wind-up while rising -> explosive downward swing while falling!
+      const falling = this.vy < 0;
+      this.hero.bodyGroup.rotation.x = falling ? 0.38 : -0.22;
+      this.hero.rightArm.rotation.x = falling ? -0.65 : -2.65;
+      this.hero.leftArm.rotation.x = falling ? -0.45 : -2.1;
+      this.hero.weaponPivot.rotation.x = falling ? 1.55 : -0.35;
       if (this.hero.bodyGroup.position.y <= 0) {
         this.hero.bodyGroup.position.y = 0;
         this.vy = 0;
@@ -1957,34 +1968,56 @@ export class CrimsonCrestGame {
     }
 
     // Weapon-specific Articulated Attack Animations!
-    if (this.attackAnimTimer > 0 && this.dodgeTimer <= 0) {
+    if (this.hammerSlamTimer > 0 && this.dodgeTimer <= 0 && !this.hammerLeaping) {
+      // Club physically slammed & planted into the ground right in front of the hero (+Z)!
+      this.hammerSlamTimer = Math.max(0, this.hammerSlamTimer - dt);
+      const hold = Math.min(1, this.hammerSlamTimer / 0.16);
+      this.hero.bodyGroup.rotation.x = 0.36 * hold;
+      this.hero.rightArm.rotation.x = -0.45 * hold;
+      this.hero.leftArm.rotation.x = -0.35 * hold;
+      this.hero.weaponPivot.rotation.x = 1.72 * hold;
+      this.hero.weaponPivot.rotation.z = 0;
+      this.hero.bodyGroup.scale.set(1 + hold * 0.14, 1 - hold * 0.16, 1 + hold * 0.14);
+    } else if (this.attackAnimTimer > 0 && this.dodgeTimer <= 0) {
       this.attackAnimTimer -= dt;
       const t = Math.max(0, this.attackAnimTimer / 0.26);
       const swing = Math.sin(t * Math.PI);
       const w = this.selectedWeapon;
       if (w === 'katana') {
+        // Horizontal blade cutting arc right through enemies in front (+Z)!
         const dir = this.katanaStep === 2 ? -1 : 1;
-        this.hero.torsoGroup.rotation.y = dir * (0.9 - t * 1.9);
-        this.hero.rightArm.rotation.x = -1.1 + swing * 1.8;
-        this.hero.rightArm.rotation.z = dir * -0.8 * swing;
+        this.hero.torsoGroup.rotation.y = this.katanaStep === 3 ? (1 - t) * Math.PI * 2 : dir * (1.25 - (1 - t) * 2.5);
+        this.hero.rightArm.rotation.x = -1.15;
+        this.hero.rightArm.rotation.z = dir * -0.55 * swing;
+        this.hero.weaponPivot.rotation.x = 1.35;
+        this.hero.weaponPivot.rotation.z = dir * 1.1;
         this.hero.leftArm.rotation.x = -0.6 * swing;
       } else if (w === 'gauntlet') {
+        // Direct forward boxing punch ramming straight into enemies (+Z)!
         const leftPunch = this.gauntletStep === 2;
-        this.hero.torsoGroup.rotation.y = (leftPunch ? -0.65 : 0.65) * swing;
-        this.hero.rightArm.rotation.x = leftPunch ? 0.2 : -1.5 * swing;
-        this.hero.leftArm.rotation.x = leftPunch ? -1.5 * swing : 0.2;
+        this.hero.torsoGroup.rotation.y = (leftPunch ? -0.75 : 0.75) * swing;
+        this.hero.rightArm.rotation.x = leftPunch ? 0.2 : -1.55 * swing;
+        this.hero.leftArm.rotation.x = leftPunch ? -1.55 * swing : 0.2;
+        this.hero.rightArm.position.z = leftPunch ? 0.05 : 0.05 + swing * 0.55;
+        this.hero.leftArm.position.z = leftPunch ? 0.05 + swing * 0.55 : 0.05;
+        this.hero.weaponPivot.rotation.x = 0.8 * swing;
       } else if (w === 'bow') {
         this.hero.torsoGroup.rotation.y = -0.55 * swing;
-        this.hero.rightArm.rotation.x = -1.35 * swing;
-        this.hero.leftArm.rotation.x = -1.2 * swing;
+        this.hero.rightArm.rotation.x = -1.45 * swing;
+        this.hero.leftArm.rotation.x = -1.45 * swing;
+        this.hero.weaponPivot.rotation.x = 0.35;
       } else {
-        this.hero.rightArm.rotation.x = -1.4 + swing * 2.4;
-        this.hero.leftArm.rotation.x = -1.1 + swing * 1.8;
+        this.hero.rightArm.rotation.x = -0.5;
+        this.hero.weaponPivot.rotation.x = 1.65 * swing;
       }
       this.hero.bodyGroup.scale.set(1 + swing * 0.1, 1 - swing * 0.1, 1 + swing * 0.1);
     } else if (this.dodgeTimer <= 0 && !this.hammerLeaping) {
       this.hero.torsoGroup.rotation.y *= 0.78;
       this.hero.rightArm.rotation.z *= 0.8;
+      this.hero.rightArm.position.z = THREE.MathUtils.lerp(this.hero.rightArm.position.z, 0.05, 0.25);
+      this.hero.leftArm.position.z = THREE.MathUtils.lerp(this.hero.leftArm.position.z, 0.05, 0.25);
+      this.hero.weaponPivot.rotation.x = THREE.MathUtils.lerp(this.hero.weaponPivot.rotation.x, 0.22, 0.22);
+      this.hero.weaponPivot.rotation.z = THREE.MathUtils.lerp(this.hero.weaponPivot.rotation.z, 0, 0.22);
       this.hero.bodyGroup.scale.lerp(new THREE.Vector3(1, 1, 1), 0.24);
     }
 
