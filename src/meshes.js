@@ -14,7 +14,7 @@ import {
 
 export { ARENA_RADIUS, buildShrineStage as buildColosseum };
 
-export function buildWeaponMesh(weaponId) {
+export function buildWeaponMesh(weaponId, forged = false) {
   const g = new THREE.Group();
 
   if (weaponId === 'hammer') {
@@ -165,6 +165,17 @@ export function buildWeaponMesh(weaponId) {
       orb.position.set(Math.cos(a) * 0.52, 0.62 + Math.sin(a) * 0.35, 0.2);
       g.add(orb);
     });
+  }
+
+  if (forged) {
+    const auraColor = weaponId === 'hammer' ? 0xff7b24 : weaponId === 'katana' ? 0xf7a8be : weaponId === 'bow' ? 0x7cd8d6 : 0xcfa0ff;
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.04, 6, 16),
+      new THREE.MeshBasicMaterial({ color: auraColor, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending })
+    );
+    halo.position.set(0, 1.15, 0.1);
+    halo.rotation.x = Math.PI / 3;
+    g.add(halo);
   }
   return g;
 }
@@ -434,9 +445,9 @@ export function buildHero() {
     runeRing,
     pointer,
     chargeRing,
-    setWeapon(weaponId) {
+    setWeapon(weaponId, forged = false) {
       while (weaponPivot.children.length) weaponPivot.remove(weaponPivot.children[0]);
-      weaponPivot.add(buildWeaponMesh(weaponId));
+      weaponPivot.add(buildWeaponMesh(weaponId, forged));
     },
     setHelmet(helmetId) {
       while (helmetSlot.children.length) helmetSlot.remove(helmetSlot.children[0]);
@@ -730,6 +741,107 @@ export function buildBossMesh(bossDef) {
     staff.position.y = 0.6;
     rightArm.add(staff);
     g.add(rightArm);
+  } else if (bossDef.type === 'mukade') {
+    // 熔岩の大百足 (Magma Great Centipede Warlord) — volcanic obsidian segments, molten seams & twin blazing pincers!
+    const shellMat = wcMat(0x3a2520);
+    const lavaMat = wcMat(0xff6b2b, { emissive: 0xff4500, emissiveIntensity: 1.3, noPaper: true });
+    const goldMat = wcMat(0xffd166);
+
+    for (let seg = 0; seg < 4; seg++) {
+      const r = 1.22 - seg * 0.12;
+      const bodySeg = addInkOutline(new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.1, 0.65, 8), shellMat), 1.05);
+      bodySeg.position.y = 0.65 + seg * 0.62;
+      bodySeg.castShadow = true;
+      g.add(bodySeg);
+
+      const seam = new THREE.Mesh(new THREE.TorusGeometry(r + 0.04, 0.08, 6, 12), lavaMat);
+      seam.rotation.x = Math.PI / 2;
+      seam.position.y = 0.96 + seg * 0.62;
+      g.add(seam);
+    }
+
+    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), lavaMat);
+    core.position.set(0, 1.9, 1.15);
+    g.add(core);
+
+    const head = addInkOutline(new THREE.Mesh(new THREE.DodecahedronGeometry(0.98, 0), shellMat), 1.05);
+    head.position.set(0, 3.25, 0.25);
+    g.add(head);
+
+    [-0.36, 0.36].forEach((x) => {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.12), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+      eye.position.set(x, 3.32, 1.06);
+      g.add(eye);
+
+      const ant = addInkOutline(new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.45, 5), goldMat), 1.06);
+      ant.position.set(x * 1.9, 4.1, 0.45);
+      ant.rotation.z = x < 0 ? 0.55 : -0.55;
+      g.add(ant);
+    });
+
+    // Twin giant serrated lava pincer arms
+    leftArm.position.set(-1.55, 2.0, 0.4);
+    rightArm.position.set(1.55, 2.0, 0.4);
+    [leftArm, rightArm].forEach((arm, idx) => {
+      const dir = idx === 0 ? -1 : 1;
+      const pincer = addInkOutline(new THREE.Mesh(new THREE.ConeGeometry(0.58, 2.2, 5), lavaMat), 1.05);
+      pincer.rotation.x = Math.PI / 2;
+      pincer.rotation.z = dir * 0.25;
+      pincer.position.set(0, 0, 0.9);
+      arm.add(pincer);
+      g.add(arm);
+    });
+  } else if (bossDef.type === 'orochi') {
+    // 黒冠の八岐大蛇 (Black-Crowned Yamata-no-Orochi Dragon Deity) — 3 dragon heads, obsidian-gold crown & storm orbs!
+    const scaleMat = wcMat(0x25293e);
+    const goldMat = wcMat(0xffe08a);
+    const stormMat = wcMat(0x9b5de5, { emissive: 0x7b2cbf, emissiveIntensity: 1.25, noPaper: true });
+
+    const body = addInkOutline(new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.45, 2.4, 9), scaleMat), 1.05);
+    body.position.y = 1.55;
+    body.castShadow = true;
+    g.add(body);
+
+    core = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), stormMat);
+    core.position.set(0, 1.85, 1.15);
+    g.add(core);
+
+    // Central crowned Dragon Head + Twin flanking serpent heads!
+    const headSpecs = [
+      { x: 0, y: 3.35, z: 0.2, s: 1.0 },
+      { x: -1.65, y: 2.85, z: 0.35, s: 0.72 },
+      { x: 1.65, y: 2.85, z: 0.35, s: 0.72 },
+    ];
+    headSpecs.forEach((hs) => {
+      const hg = new THREE.Group();
+      hg.position.set(hs.x, hs.y, hs.z);
+      hg.scale.setScalar(hs.s);
+
+      const hMesh = addInkOutline(new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), scaleMat), 1.05);
+      hg.add(hMesh);
+      const snout = addInkOutline(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.52, 0.95), scaleMat), 1.05);
+      snout.position.set(0, -0.15, 0.75);
+      hg.add(snout);
+      [-0.32, 0.32].forEach((ex) => {
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.1), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
+        eye.position.set(ex, 0.12, 0.85);
+        hg.add(eye);
+      });
+      [-0.65, 0.65].forEach((hx) => {
+        const horn = addInkOutline(new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.45, 5), goldMat), 1.06);
+        horn.position.set(hx, 0.88, -0.05);
+        horn.rotation.z = hx < 0 ? 0.45 : -0.45;
+        hg.add(horn);
+      });
+      g.add(hg);
+    });
+
+    leftArm.position.set(-1.6, 1.85, 0.5);
+    rightArm.position.set(1.6, 1.85, 0.5);
+    [leftArm, rightArm].forEach((arm) => {
+      arm.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), stormMat));
+      g.add(arm);
+    });
   } else {
     // 大鬼・酒呑童子 (Great Oni Warlord Shuten-Doji) — Crimson skin, white-gold wild mane, shimenawa rope belt, tiger loincloth & giant iron kanabo!
     const skinMat = wcMat(0xd14c42);
@@ -913,4 +1025,80 @@ export function buildTelegraphVisuals() {
   group.add(altArrowGroup);
 
   return { group, hazardDisc, ring, arrowGroup, arrowMesh, arrowMesh2, altArrowGroup, altArrowMesh };
+}
+
+export function buildSpiritFoxMesh() {
+  const g = new THREE.Group();
+  g.add(createContactShadow(1.65));
+
+  const whiteMat = wcMat(0xfdf9f2);
+  const redMat = wcMat(0xd9483b);
+  const goldMat = wcMat(0xf2c97d);
+
+  // Vermilion silk shrine cushion (座布団)
+  const cushion = addInkOutline(new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.36, 2.6), redMat), 1.04);
+  cushion.position.y = 0.18;
+  g.add(cushion);
+
+  // Seated fluffy fox body
+  const body = addInkOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.96, 1.35, 9), whiteMat), 1.05);
+  body.position.y = 1.02;
+  body.castShadow = true;
+  g.add(body);
+
+  // Red sacred collar & golden shrine bell (鈴)
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.12, 6, 14), redMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 1.62;
+  g.add(collar);
+
+  const bell = addInkOutline(new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), goldMat), 1.08);
+  bell.position.set(0, 1.5, 0.78);
+  g.add(bell);
+
+  // Adorable Fox Head
+  const head = addInkOutline(new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 0), whiteMat), 1.05);
+  head.position.set(0, 2.24, 0.16);
+  head.castShadow = true;
+  g.add(head);
+
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.65, 4), whiteMat);
+  snout.rotation.x = Math.PI / 2;
+  snout.position.set(0, 2.1, 0.95);
+  g.add(snout);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), wcMat(0x282230, { noPaper: true }));
+  nose.position.set(0, 2.1, 1.28);
+  g.add(nose);
+
+  [-0.28, 0.28].forEach((x) => {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.08), redMat);
+    eye.position.set(x, 2.3, 0.84);
+    eye.rotation.z = x < 0 ? -0.18 : 0.18;
+    g.add(eye);
+
+    const ear = addInkOutline(new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.88, 4), whiteMat), 1.06);
+    ear.position.set(x * 1.65, 3.05, 0.14);
+    ear.rotation.z = x < 0 ? 0.24 : -0.24;
+    g.add(ear);
+
+    const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.56, 4), redMat);
+    earIn.position.set(x * 1.65, 3.02, 0.24);
+    earIn.rotation.z = x < 0 ? 0.24 : -0.24;
+    g.add(earIn);
+  });
+
+  // 3 Fluffy Swaying Spirit Tails (三尾)
+  const tails = [];
+  [-0.55, 0, 0.55].forEach((a, idx) => {
+    const tail = addInkOutline(new THREE.Mesh(new THREE.ConeGeometry(0.38, 2.0, 6), idx === 1 ? whiteMat : wcMat(0xfff1f5)), 1.05);
+    tail.position.set(Math.sin(a) * 1.1, 1.35, -0.95);
+    tail.rotation.z = -a * 1.2;
+    tail.rotation.x = -0.5;
+    g.add(tail);
+    tails.push({ mesh: tail, baseZ: -a * 1.2, phase: idx * 1.1 });
+  });
+
+  g.visible = false;
+  return { root: g, tails, happyTimer: 0 };
 }

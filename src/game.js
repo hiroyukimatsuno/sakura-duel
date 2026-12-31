@@ -6,6 +6,7 @@ import {
   buildEnemyMesh,
   buildBossMesh,
   buildTelegraphVisuals,
+  buildSpiritFoxMesh,
 } from './meshes.js';
 import { getBrushSlashTexture } from './watercolor.js';
 import { BOSSES } from './data.js';
@@ -36,6 +37,11 @@ export class CrimsonCrestGame {
 
     this.telegraphVis = buildTelegraphVisuals();
     this.scene.add(this.telegraphVis.group);
+
+    this.spiritFox = buildSpiritFoxMesh();
+    this.spiritFox.root.position.set(0.2, 0, -11.6);
+    this.spiritFox.root.rotation.y = -0.22;
+    this.scene.add(this.spiritFox.root);
 
     this.vfxGroup = new THREE.Group();
     this.scene.add(this.vfxGroup);
@@ -140,6 +146,21 @@ export class CrimsonCrestGame {
 
   setShowcaseFocus(focus) {
     this.showcaseFocus = focus;
+    if (this.spiritFox) {
+      this.spiritFox.root.visible = focus === 'fox';
+    }
+    if (this.showcaseBoss && this.state === 'title') {
+      this.showcaseBoss.root.visible = focus !== 'fox';
+    }
+  }
+
+  petSpiritFox() {
+    if (!this.spiritFox) return;
+    this.spiritFox.happyTimer = 1.4;
+    sound.playCounterSuccess(false);
+    this._spawnShockwave(this.spiritFox.root.position, 4.2, 0xf7a8be, 0.4);
+    this._spawnShards(this.spiritFox.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xffd166, 12);
+    this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.6);
   }
 
   previewBoss(bossIndex) {
@@ -155,9 +176,10 @@ export class CrimsonCrestGame {
     this.gamepadMove.set(x, y);
   }
 
-  setWeapon(weaponId) {
+  setWeapon(weaponId, forged = false) {
     this.selectedWeapon = weaponId;
-    this.hero.setWeapon(weaponId);
+    this.weaponForged = forged;
+    this.hero.setWeapon(weaponId, forged);
     this.testComboStep = 0;
   }
 
@@ -221,6 +243,16 @@ export class CrimsonCrestGame {
     this.waveTimer = 45;
     this.spawnTimer = 0;
     this.elapsedBattle = 0;
+    this.goldFinisherUsed = false;
+  }
+
+  _emitFloatText(worldPos, text, color = '#ffe1a8') {
+    if (!this.cb.onFloatText) return;
+    const v = worldPos.clone().add(new THREE.Vector3(0, 2.2, 0)).project(this.camera);
+    if (v.z > 1) return;
+    const x = (v.x * 0.5 + 0.5) * window.innerWidth;
+    const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    this.cb.onFloatText(x, y, text, color);
   }
 
   _spawnShowcaseBoss(bossDef) {
@@ -336,6 +368,7 @@ export class CrimsonCrestGame {
     this.lastCountNum = 4;
 
     if (this.showcaseBoss) this.showcaseBoss.root.visible = false;
+    if (this.spiritFox) this.spiritFox.root.visible = false;
     this.cb.onStateChange('countdown');
     this._pushHud();
   }
@@ -606,6 +639,7 @@ export class CrimsonCrestGame {
     this._spawnShards(this.pos, 0xffd166, 14);
     this._damageArea(this.pos, 7.6, 72, 9.0, true);
     this._addScore(4000, 'horde');
+    this._emitFloatText(this.pos, '地鳴り余波 +4,000', '#ffd166');
     this.cb.onToast(auto ? '大余波自動発動！ +4,000点' : '着地余波成功！ +4,000点');
     this.cb.onScreenFlash?.('gold');
     this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.55);
@@ -652,6 +686,7 @@ export class CrimsonCrestGame {
           this._spawnShards(this.pos, 0x90f1ef, 14);
           this._damageArea(this.pos, 8.5, 98, 7.5, true);
           this._addScore(2400, 'horde');
+          this._emitFloatText(this.pos, '満月桜斬 +2,400', '#f7a8be');
           this.cb.onToast('満月斬発動！ +2,400点');
           this.cb.onScreenFlash?.('cyan');
           this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.65);
@@ -741,6 +776,7 @@ export class CrimsonCrestGame {
       this._spawnShards(center, 0xc77dff, 16);
       this._damageArea(center, 7.8, 120, 11.5, true);
       this._addScore(10000, 'horde');
+      this._emitFloatText(center, '鳴神掌 +10,000', '#cfa0ff');
       this.cb.onToast('雷神拳炸裂！ +10,000点');
       this.cb.onScreenFlash?.('purple');
       this.colosseum.cheerBoost = Math.min(1, this.colosseum.cheerBoost + 0.85);
@@ -800,6 +836,7 @@ export class CrimsonCrestGame {
         sound.playArmorBreak();
         this._spawnShockwave(e.pos, 4.2, 0x5ce1e6, 0.32);
         this._spawnShards(e.pos, 0x5ce1e6, 12);
+        this._emitFloatText(e.pos, '鎧破壊 ×2!', '#7cd8d6');
         this.cb.onToast('鎧破壊！ 追撃 ×2');
         this.cb.onScreenFlash?.('cyan');
       }
@@ -1007,7 +1044,9 @@ export class CrimsonCrestGame {
       stateTimer: 1.25,
       telegraph: null,
       patternIdx: 0,
+      dropY: 8.5,
     };
+    mesh.root.position.y = 8.5;
 
     sound.playBossRoar();
     this.shake = 0.65;
@@ -1087,7 +1126,9 @@ export class CrimsonCrestGame {
     this.hitstop = kind === 'purple' ? 0.08 : 0.04;
     this._spawnShockwave(this.boss.pos, kind === 'purple' ? 7.8 : 5.4, kind === 'purple' ? 0xc77dff : 0xffd166, 0.42);
     this._spawnShards(this.boss.pos, kind === 'purple' ? 0xc77dff : 0xffd166, 14);
+    if (kind === 'purple') this.goldFinisherUsed = true;
     this._addScore(r.pts, 'boss');
+    this._emitFloatText(this.boss.pos, `+${r.pts.toLocaleString()}`, kind === 'purple' ? '#f7a8be' : '#ffd166');
     this.cb.onToast(r.label);
     this.cb.onScreenFlash?.(r.flash);
     this.colosseum.cheerBoost = 1;
@@ -1102,6 +1143,7 @@ export class CrimsonCrestGame {
     this.boss.stateTimer = 1.25;
 
     const dmg = kind === 'purple' ? 30 : 22;
+    this._emitFloatText(this.pos, `反撃 −${dmg}`, '#ff7a70');
     this._damagePlayer(dmg, `${this.boss.def.name}の反撃を受けた。`);
     this.cb.onToast(`反撃 −${dmg} HP！`);
   }
@@ -1149,6 +1191,8 @@ export class CrimsonCrestGame {
       kills: this.kills,
       maxCombo: this.maxCombo,
       max1s: this.maxKillsIn1s,
+      duration: Math.round(this.elapsedBattle * 10) / 10,
+      goldEmblem: this.goldFinisherUsed,
       cause: `${this.activeBossDef.name}を撃破した！`,
     });
   }
@@ -1169,6 +1213,8 @@ export class CrimsonCrestGame {
       kills: this.kills,
       maxCombo: this.maxCombo,
       max1s: this.maxKillsIn1s,
+      duration: Math.round(this.elapsedBattle * 10) / 10,
+      goldEmblem: false,
       cause: this.lastCause,
     });
   }
@@ -1346,9 +1392,22 @@ export class CrimsonCrestGame {
       this.hero.weaponPivot.rotation.x = 0.22 + Math.sin(this.time * 2.2) * 0.06;
     }
 
-    if (this.showcaseBoss) {
+    if (this.showcaseBoss && this.showcaseBoss.root.visible) {
       this.showcaseBoss.root.position.y = Math.sin(this.time * 2.1) * 0.12;
       this.showcaseBoss.rightArm.rotation.x = Math.sin(this.time * 1.8) * 0.16;
+    }
+
+    if (this.spiritFox && this.spiritFox.root.visible) {
+      if (this.spiritFox.happyTimer > 0) {
+        this.spiritFox.happyTimer = Math.max(0, this.spiritFox.happyTimer - dt);
+        this.spiritFox.root.position.y = Math.abs(Math.sin(this.time * 14)) * 0.65;
+      } else {
+        this.spiritFox.root.position.y = Math.sin(this.time * 2.6) * 0.06;
+      }
+      const tailSpeed = this.spiritFox.happyTimer > 0 ? 14 : 3.2;
+      for (const t of this.spiritFox.tails) {
+        t.mesh.rotation.z = t.baseZ + Math.sin(this.time * tailSpeed + t.phase) * 0.18;
+      }
     }
   }
 
@@ -1585,6 +1644,18 @@ export class CrimsonCrestGame {
 
   _updateBoss(dt) {
     const b = this.boss;
+    // Dramatic sky-drop entrance!
+    if (b.dropY > 0) {
+      b.dropY = Math.max(0, b.dropY - dt * 24);
+      b.mesh.root.position.set(b.pos.x, b.dropY, b.pos.z);
+      if (b.dropY === 0) {
+        sound.playHammerSlam(true);
+        this.shake = 0.72;
+        this._spawnShockwave(b.pos, 8.5, 0xf7a8be, 0.48);
+        this._spawnShards(b.pos, 0xffd166, 14);
+      }
+      return;
+    }
     const toHero = this.pos.clone().sub(b.pos).setY(0);
     const dist = toHero.length();
     if (dist > 0.01) {
@@ -1685,6 +1756,9 @@ export class CrimsonCrestGame {
       if (this.showcaseFocus === 'equip') {
         targetPos.set(-1.5, 2.5, -7.2);
         lookAt.set(-2.3, 1.5, -11.5);
+      } else if (this.showcaseFocus === 'fox') {
+        targetPos.set(0.8, 2.7, -5.2);
+        lookAt.set(-0.3, 1.5, -11.6);
       } else if (this.showcaseFocus === 'duel') {
         targetPos.set(0.5, 4.6, -13.5);
         lookAt.set(0.4, 2.8, -23.2);

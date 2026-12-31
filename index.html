@@ -27,8 +27,11 @@
         </div>
         <div class="top-pills">
           <span id="gamepad-pill" class="pill-btn gamepad-pill hidden">🎮 コントローラー</span>
+          <button id="btn-fox-shrine" class="pill-btn" type="button">
+            <span class="pill-icon">🦊</span> 白狐
+          </button>
           <button id="btn-equip" class="pill-btn" type="button">
-            <span class="pill-icon">🦊</span> 装束 <span id="pill-helm-count" class="pill-badge">1/4</span>
+            <span class="pill-icon">🎭</span> 装束 <span id="pill-helm-count" class="pill-badge">1/6</span>
           </button>
           <button id="btn-sound" class="pill-btn" type="button">音 ♪ ON</button>
           <button id="btn-settings" class="pill-btn icon-only" type="button" title="設定">•••</button>
@@ -169,15 +172,34 @@
       <!-- Equipment -->
       <div id="modal-equip" class="modal-card hidden">
         <div class="modal-head">
-          <h3>装束 — お面と羽織</h3>
+          <h3>装束 — お面・羽織・得物の鍛造</h3>
           <button class="modal-close" data-close type="button">✕</button>
         </div>
         <div class="modal-body">
-          <p class="muted-note">※ 装束の変更は見た目のみです。大妖撃破や一騎討ち制覇で解放されます。</p>
+          <p class="muted-note">※ 見た目の変更のみで強さは変わりません。大妖撃破や高得点で解放されます。</p>
           <h4 class="sub-heading">お面を選ぶ</h4>
           <div id="helmet-list" class="equip-grid"></div>
           <h4 class="sub-heading">羽織を選ぶ</h4>
           <div id="cloak-list" class="equip-grid"></div>
+          <h4 class="sub-heading">得物の鍛造（光輪解放）</h4>
+          <div id="forged-list" class="equip-grid"></div>
+        </div>
+      </div>
+
+      <!-- Spirit Fox Shrine -->
+      <div id="modal-fox" class="modal-card fox-modal hidden">
+        <div class="modal-head">
+          <h3>三尾の白狐 — 社の稽古場</h3>
+          <button class="modal-close" data-close type="button">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">紅桜の舞殿を見守る三尾の白狐です。なでて御利益を受けたり、5体の大妖を選んで稽古できます。</p>
+          <div class="fox-actions">
+            <button id="btn-pet-fox" class="cta-gold-btn" type="button">🦊 白狐をなでる (<span id="fox-pet-count">0</span>回)</button>
+            <button id="btn-fox-test" class="test-strike-btn" type="button">⚔ 今の得物で試し打ち</button>
+          </div>
+          <h4 class="sub-heading">相手を選んで稽古（記録なし・何度でも練習可）</h4>
+          <div id="fox-practice-list" class="boss-select-list"></div>
         </div>
       </div>
 
@@ -188,7 +210,8 @@
           <button class="modal-close" data-close type="button">✕</button>
         </div>
         <div class="modal-body">
-          <p class="muted-note">一撃でも受ければ敗北の真剣勝負。制覇すると専用のお面や「星月夜の羽織」が解放されます。</p>
+          <div id="duel-emblem-bar" class="duel-emblem-bar"></div>
+          <p class="muted-note">一撃でも受ければ敗北の真剣勝負。紫の二段打ちを決めて制覇すると「金紋章」を獲得！</p>
           <div id="boss-select-list" class="boss-select-list"></div>
         </div>
       </div>

@@ -28,7 +28,10 @@ function loadSave() {
         selectedCloak: parsed.selectedCloak || 'crimson_cloak',
         unlockedHelmets: parsed.unlockedHelmets || ['default_helm'],
         unlockedCloaks: parsed.unlockedCloaks || ['crimson_cloak'],
+        forgedWeapons: parsed.forgedWeapons || [],
         clearedDuels: parsed.clearedDuels || [],
+        goldDuels: parsed.goldDuels || [],
+        foxPets: parsed.foxPets || 0,
         leaderboard: parsed.leaderboard || [...DEFAULT_LEADERBOARD],
       };
     }
@@ -44,7 +47,10 @@ function loadSave() {
     selectedCloak: 'crimson_cloak',
     unlockedHelmets: ['default_helm'],
     unlockedCloaks: ['crimson_cloak'],
+    forgedWeapons: [],
     clearedDuels: [],
+    goldDuels: [],
+    foxPets: 0,
     leaderboard: [...DEFAULT_LEADERBOARD],
   };
 }
@@ -60,11 +66,16 @@ function persistSave() {
 
 const $ = (id) => document.getElementById(id);
 
-// Inject subtle full-screen flash / low-HP vignette layer
+// Inject subtle full-screen flash / low-HP vignette layer + 3D floating combat text layer
 const fxOverlay = document.createElement('div');
 fxOverlay.id = 'screen-fx-overlay';
 fxOverlay.className = 'screen-fx-overlay';
 document.getElementById('app').appendChild(fxOverlay);
+
+const worldFloatLayer = document.createElement('div');
+worldFloatLayer.id = 'world-float-layer';
+worldFloatLayer.className = 'world-float-layer';
+document.getElementById('app').appendChild(worldFloatLayer);
 
 const els = {
   canvas: $('game-canvas'),
@@ -107,6 +118,7 @@ const els = {
   modals: {
     howto: $('modal-howto'),
     equip: $('modal-equip'),
+    fox: $('modal-fox'),
     duel: $('modal-duel'),
     records: $('modal-records'),
     settings: $('modal-settings'),
@@ -138,15 +150,19 @@ try {
 
 function openModal(name) {
   els.modalBackdrop.classList.remove('hidden');
+  const isShowcase = name === 'equip' || name === 'fox' || name === 'duel';
+  els.modalBackdrop.classList.toggle('showcase-open', isShowcase);
   Object.entries(els.modals).forEach(([k, node]) => {
     node.classList.toggle('hidden', k !== name);
   });
   if (name === 'equip') game.setShowcaseFocus('equip');
+  else if (name === 'fox') game.setShowcaseFocus('fox');
   else if (name === 'duel') game.setShowcaseFocus('duel');
 }
 
 function closeModals() {
   els.modalBackdrop.classList.add('hidden');
+  els.modalBackdrop.classList.remove('showcase-open');
   Object.values(els.modals).forEach((node) => node.classList.add('hidden'));
   game.setShowcaseFocus('title');
 }
@@ -225,6 +241,16 @@ const game = new CrimsonCrestGame(els.canvas, {
   },
   onScreenFlash(kind) {
     triggerScreenFlash(kind);
+  },
+  onFloatText(x, y, text, color) {
+    const el = document.createElement('div');
+    el.className = 'world-float-text';
+    el.style.left = `${Math.max(40, Math.min(window.innerWidth - 40, x))}px`;
+    el.style.top = `${Math.max(40, Math.min(window.innerHeight - 40, y))}px`;
+    el.style.color = color;
+    el.textContent = text;
+    worldFloatLayer.appendChild(el);
+    setTimeout(() => el.remove(), 960);
   },
   onRumble(strong, weak, duration) {
     gamepadMgr?.rumble(strong, weak, duration);
@@ -308,27 +334,40 @@ const game = new CrimsonCrestGame(els.canvas, {
     }
 
     const unlocks = [];
+    if (res.mode !== 'practice' && res.totalScore >= 50000 && !save.forgedWeapons.includes(res.weapon)) {
+      save.forgedWeapons.push(res.weapon);
+      unlocks.push(`鍛造得物「${WEAPONS[res.weapon].forgedName}」を解放！`);
+    }
     if (res.victory) {
       const bossDef = BOSSES.find((b) => b.id === res.bossId);
       if (bossDef && bossDef.helmetReward && !save.unlockedHelmets.includes(bossDef.helmetReward)) {
         save.unlockedHelmets.push(bossDef.helmetReward);
         const hDef = HELMETS.find((h) => h.id === bossDef.helmetReward);
-        if (hDef) unlocks.push(`兜「${hDef.name}」を解放！`);
+        if (hDef) unlocks.push(`お面「${hDef.name}」を解放！`);
       }
       if (res.mode === 'duel') {
         if (!save.clearedDuels.includes(res.bossId)) save.clearedDuels.push(res.bossId);
+        if (res.goldEmblem && !save.goldDuels.includes(res.bossId)) {
+          save.goldDuels.push(res.bossId);
+          unlocks.push(`👑 金紋章（${res.bossName}）を獲得！`);
+        }
+        if (!save.forgedWeapons.includes(res.weapon)) {
+          save.forgedWeapons.push(res.weapon);
+          unlocks.push(`鍛造得物「${WEAPONS[res.weapon].forgedName}」を解放！`);
+        }
         if (!save.unlockedCloaks.includes('starry_cloak')) {
           save.unlockedCloaks.push('starry_cloak');
-          unlocks.push('「星空のマント」を解放！');
+          unlocks.push('「星月夜の羽織」を解放！');
         }
       }
     }
     persistSave();
+    game.setWeapon(save.selectedWeapon, save.forgedWeapons.includes(save.selectedWeapon));
     showResultModal(res, unlocks);
   },
 });
 
-game.setWeapon(save.selectedWeapon);
+game.setWeapon(save.selectedWeapon, save.forgedWeapons.includes(save.selectedWeapon));
 game.setHelmet(save.selectedHelmet);
 game.setCloak(save.selectedCloak);
 
@@ -347,7 +386,7 @@ function renderWeapons() {
       sound.playUiClick();
       save.selectedWeapon = id;
       persistSave();
-      game.setWeapon(id);
+      game.setWeapon(id, save.forgedWeapons.includes(id));
       renderWeapons();
     });
     els.weaponGrid.appendChild(btn);
@@ -410,12 +449,58 @@ function renderEquipModal() {
     }
     cloakList.appendChild(btn);
   }
+
+  const forgedList = $('forged-list');
+  if (forgedList) {
+    forgedList.innerHTML = '';
+    for (const id of WEAPON_ORDER) {
+      const w = WEAPONS[id];
+      const unlocked = save.forgedWeapons.includes(id);
+      const item = document.createElement('div');
+      item.className = `equip-item${unlocked ? ' selected' : ' locked'}`;
+      item.innerHTML = `
+        <div class="equip-item-name">${unlocked ? '✨ ' : '🔒 '}${w.forgedName}</div>
+        <div class="equip-item-desc">${unlocked ? '光輪を纏った鍛造済みの姿で自動装備中' : `解放条件: ${w.forgedUnlock}`}</div>
+      `;
+      forgedList.appendChild(item);
+    }
+  }
+}
+
+function renderFoxModal() {
+  $('fox-pet-count').textContent = String(save.foxPets || 0);
+  const list = $('fox-practice-list');
+  list.innerHTML = '';
+  BOSSES.forEach((b, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'boss-card-btn';
+    btn.innerHTML = `
+      <div>
+        <div class="boss-card-title">${b.name}</div>
+        <div class="boss-card-sub">${b.strategy}</div>
+      </div>
+      <span class="boss-card-badge">稽古</span>
+    `;
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      closeModals();
+      lastRunConfig = { mode: 'practice', bossIndex: idx };
+      game.startPractice(idx);
+    });
+    list.appendChild(btn);
+  });
 }
 
 function renderDuelModal() {
+  const emblemBar = $('duel-emblem-bar');
+  if (emblemBar) {
+    emblemBar.innerHTML = `<span>制覇紋章 ${save.clearedDuels.length}/${BOSSES.length}</span><span>👑 金紋章 ${save.goldDuels.length}/${BOSSES.length}</span>`;
+  }
   const list = $('boss-select-list');
   list.innerHTML = '';
   BOSSES.forEach((b, idx) => {
+    const gold = save.goldDuels.includes(b.id);
     const cleared = save.clearedDuels.includes(b.id);
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -425,7 +510,7 @@ function renderDuelModal() {
         <div class="boss-card-title">${b.name}</div>
         <div class="boss-card-sub">${b.strategy}</div>
       </div>
-      <span class="boss-card-badge${cleared ? ' cleared' : ''}">${cleared ? '★ 制覇済' : '挑む'}</span>
+      <span class="boss-card-badge${cleared ? ' cleared' : ''}">${gold ? '👑 金紋章' : cleared ? '★ 制覇済' : '挑む'}</span>
     `;
     btn.addEventListener('mouseenter', () => game.previewBoss(idx));
     btn.addEventListener('click', () => {
@@ -467,10 +552,11 @@ function showResultModal(res, unlocks) {
   $('result-cause').textContent = res.cause;
   $('result-total-score').textContent = `${res.totalScore.toLocaleString()}点`;
   $('result-breakdown').textContent = `妖の群れ ${res.hordeScore.toLocaleString()} ＋ 大妖 ${res.bossScore.toLocaleString()}`;
+  const next1sGoal = Math.ceil((res.max1s + 5) / 5) * 5;
   $('result-stats').innerHTML = `
-    <div class="stat-pill"><div class="stat-pill-label">総撃破</div><div class="stat-pill-val">${res.kills}体</div></div>
-    <div class="stat-pill"><div class="stat-pill-label">最大連続</div><div class="stat-pill-val">${res.maxCombo}連続</div></div>
-    <div class="stat-pill"><div class="stat-pill-label">1秒最多</div><div class="stat-pill-val">${res.max1s}体</div></div>
+    <div class="stat-pill"><div class="stat-pill-label">総撃破 / 時間</div><div class="stat-pill-val">${res.kills}体 (${res.duration ?? 0}秒)</div></div>
+    <div class="stat-pill"><div class="stat-pill-label">最大連撃</div><div class="stat-pill-val">${res.maxCombo}連撃</div></div>
+    <div class="stat-pill"><div class="stat-pill-label">1秒最多（次目標${next1sGoal}）</div><div class="stat-pill-val">${res.max1s}体</div></div>
   `;
 
   const tip = res.victory
@@ -543,6 +629,23 @@ $('btn-records').addEventListener('click', () => {
 $('btn-howto').addEventListener('click', () => {
   sound.playUiClick();
   openModal('howto');
+});
+
+$('btn-fox-shrine').addEventListener('click', () => {
+  sound.playUiClick();
+  renderFoxModal();
+  openModal('fox');
+});
+
+$('btn-pet-fox').addEventListener('click', () => {
+  save.foxPets = (save.foxPets || 0) + 1;
+  persistSave();
+  $('fox-pet-count').textContent = String(save.foxPets);
+  game.petSpiritFox();
+});
+
+$('btn-fox-test').addEventListener('click', () => {
+  game.triggerTestStrike();
 });
 
 $('btn-equip').addEventListener('click', () => {
