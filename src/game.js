@@ -198,8 +198,12 @@ export class CrimsonCrestGame {
     this.maxHp = 120;
     this.pos = new THREE.Vector3(0, 0, 5);
     this.vel = new THREE.Vector3();
+    this.moveVel = new THREE.Vector3();
     this.facing = Math.PI;
+    this.targetFacing = Math.PI;
     this.vy = 0;
+    this.blinkTimer = 2.5;
+    this.attackStyle = 'slash1';
 
     this.invulnTimer = 0;
     this.dodgeTimer = 0;
@@ -486,12 +490,18 @@ export class CrimsonCrestGame {
 
   _executeDodge() {
     this.dodgeBuffer = 0;
+    // Dodge-cancel any active attack or leap immediately!
+    this.hammerLeaping = false;
+    this.attackCooldown = Math.min(this.attackCooldown, 0.08);
+    this.hero.bodyGroup.position.y = 0;
+    this.vy = 0;
     sound.playDodge();
 
     const move = this._getMoveVector();
     if (move.lengthSq() > 0.01) {
       this.dodgeDir.copy(move).normalize();
       this.facing = Math.atan2(this.dodgeDir.x, this.dodgeDir.z);
+      this.targetFacing = this.facing;
     } else {
       this.dodgeDir.set(Math.sin(this.facing), 0, Math.cos(this.facing));
     }
@@ -564,35 +574,32 @@ export class CrimsonCrestGame {
   _executeImmediateAttack() {
     this.attackBuffer = 0;
     this._autoAimIfIdle();
+    this.targetFacing = this.facing;
     const w = this.selectedWeapon;
     if (w === 'katana') {
       this._katanaStrike();
     } else if (w === 'gauntlet') {
       this._gauntletStrike();
     } else if (w === 'bow') {
-      this.hero.weaponPivot.rotation.x = -0.4;
+      // Zero-lag instant rapid shot on press! (Holding past 0.28s unleashes charged Hamaya arrow!)
+      this._bowRapidShot();
     } else if (w === 'hammer') {
-      this.hero.weaponPivot.rotation.x = -0.9;
+      // Zero-lag instant leap-slam on press!
+      if (!this.hammerLeaping) {
+        this._hammerLeapSlam();
+      }
     }
   }
 
   _onAttackRelease(holdTime) {
     if (!this._isPlayable()) return;
     const w = this.selectedWeapon;
-    if (w === 'hammer' && this.attackCooldown <= 0 && !this.hammerLeaping) {
+    if (w === 'hammer' && holdTime >= 0.28 && this.attackCooldown <= 0.12 && !this.hammerLeaping) {
       this._autoAimIfIdle();
-      if (holdTime >= 0.25) {
-        this._hammerHeavySlam();
-      } else {
-        this._hammerLeapSlam();
-      }
-    } else if (w === 'bow' && this.attackCooldown <= 0) {
+      this._hammerHeavySlam();
+    } else if (w === 'bow' && holdTime >= 0.26) {
       this._autoAimIfIdle();
-      if (holdTime >= 0.25) {
-        this._bowChargedShot();
-      } else {
-        this._bowRapidShot();
-      }
+      this._bowChargedShot();
     }
   }
 
@@ -1346,6 +1353,11 @@ export class CrimsonCrestGame {
 
     if (this.hitstop > 0) {
       this.hitstop -= dt;
+      // Keep camera micro-shake alive during impact freeze-frame for crunchy feel!
+      if (this.shake > 0) {
+        this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.25;
+        this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.25;
+      }
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1378,6 +1390,17 @@ export class CrimsonCrestGame {
       this.hero.bodyGroup.position.y = Math.sin(this.time * 2.8) * 0.06;
     }
     this.hero.cloakSlot.rotation.x = 0.16 + Math.sin(this.time * 3.5) * 0.08;
+    this.hero.bodyGroup.rotation.set(0, 0, 0);
+    this.hero.bodyGroup.scale.set(1, 1, 1);
+    this.hero.leftLeg.rotation.x = 0;
+    this.hero.rightLeg.rotation.x = 0;
+    if (this.hero.ponytail) this.hero.ponytail.rotation.x = Math.sin(this.time * 3.2) * 0.12;
+    if (this.hero.eyes) {
+      this.blinkTimer -= dt;
+      const bs = this.blinkTimer < 0.1 ? 0.15 : 1;
+      for (const eg of this.hero.eyes) eg.scale.y = bs;
+      if (this.blinkTimer <= 0) this.blinkTimer = 2.6 + Math.random() * 2.4;
+    }
 
     if (this.showcaseFocus === 'equip') {
       this.hero.root.rotation.y = 0.28 + Math.sin(this.time * 0.9) * 0.85;
@@ -1387,9 +1410,15 @@ export class CrimsonCrestGame {
 
     if (this.attackAnimTimer > 0) {
       this.attackAnimTimer -= dt;
-      this.hero.weaponPivot.rotation.x = Math.sin(this.attackAnimTimer * 18) * 1.45;
+      const swing = Math.sin(this.attackAnimTimer * 18);
+      this.hero.rightArm.rotation.x = -0.8 + swing * 1.4;
+      this.hero.leftArm.rotation.x = -0.4 * swing;
+      this.hero.torsoGroup.rotation.y = swing * 0.45;
     } else {
-      this.hero.weaponPivot.rotation.x = 0.22 + Math.sin(this.time * 2.2) * 0.06;
+      this.hero.rightArm.rotation.x = -0.35 + Math.sin(this.time * 2.2) * 0.08;
+      this.hero.leftArm.rotation.x = Math.sin(this.time * 2.2 + 1) * 0.08;
+      this.hero.torsoGroup.rotation.y *= 0.85;
+      this.hero.weaponPivot.rotation.x = 0.22;
     }
 
     if (this.showcaseBoss && this.showcaseBoss.root.visible) {
@@ -1496,19 +1525,27 @@ export class CrimsonCrestGame {
       }
     }
 
-    // Movement & Leap
+    // Movement & Leap (silky acceleration/deceleration + smooth turning + body lean!)
+    let speedRatio = 0;
     if (this.dodgeTimer > 0) {
       this.dodgeTimer -= dt;
       this.dodgeGhostTimer = (this.dodgeGhostTimer || 0) - dt;
       if (this.dodgeGhostTimer <= 0) {
-        this.dodgeGhostTimer = 0.065;
+        this.dodgeGhostTimer = 0.055;
         this._spawnAfterimage(this.pos, this.facing);
       }
-      this.pos.addScaledVector(this.dodgeDir, 20.5 * dt);
+      this.pos.addScaledVector(this.dodgeDir, 21.5 * dt);
+      speedRatio = 1.4;
+      // Low aerodynamic dodge tuck
+      this.hero.bodyGroup.rotation.x = 0.42;
+      this.hero.torsoGroup.rotation.y = (0.24 - this.dodgeTimer) * 14;
     } else if (this.hammerLeaping) {
       this.pos.addScaledVector(this.vel, dt);
       this.hero.bodyGroup.position.y += this.vy * dt;
-      this.vy -= 30 * dt;
+      this.vy -= 32 * dt;
+      this.hero.bodyGroup.rotation.x = -0.25 + (1 - Math.max(0, this.vy / 10)) * 0.55;
+      this.hero.rightArm.rotation.x = -2.2;
+      this.hero.leftArm.rotation.x = -1.6;
       if (this.hero.bodyGroup.position.y <= 0) {
         this.hero.bodyGroup.position.y = 0;
         this.vy = 0;
@@ -1516,35 +1553,95 @@ export class CrimsonCrestGame {
       }
     } else {
       const move = this._getMoveVector();
+      const targetVel = new THREE.Vector3();
       if (move.lengthSq() > 0.01) {
         move.normalize();
-        const speed = this.attackHeld ? 5.6 : 9.0;
-        this.pos.addScaledVector(move, speed * dt);
-        this.facing = Math.atan2(move.x, move.z);
-        this.hero.leftLeg.rotation.x = Math.sin(this.time * 16) * 0.55;
-        this.hero.rightLeg.rotation.x = -Math.sin(this.time * 16) * 0.55;
+        const maxSpeed = 9.8;
+        targetVel.copy(move).multiplyScalar(maxSpeed);
+        this.targetFacing = Math.atan2(move.x, move.z);
+      }
+      const accel = move.lengthSq() > 0.01 ? 22 : 16;
+      this.moveVel.lerp(targetVel, Math.min(1, dt * accel));
+      this.pos.addScaledVector(this.moveVel, dt);
+      speedRatio = this.moveVel.length() / 9.8;
+
+      // Smooth shortest-angle facing interpolation
+      let diff = this.targetFacing - this.facing;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.facing += diff * Math.min(1, dt * 22);
+
+      // Articulated run stride + opposite arm swing + forward sprint lean + turn bank!
+      if (speedRatio > 0.08) {
+        const stride = Math.sin(this.time * 18) * 0.72 * speedRatio;
+        this.hero.leftLeg.rotation.x = stride;
+        this.hero.rightLeg.rotation.x = -stride;
+        if (this.attackAnimTimer <= 0) {
+          this.hero.leftArm.rotation.x = -stride * 0.75;
+          this.hero.rightArm.rotation.x = stride * 0.45;
+        }
+        this.hero.bodyGroup.position.y = Math.abs(Math.sin(this.time * 18)) * 0.14 * speedRatio;
+        this.hero.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.hero.bodyGroup.rotation.x, 0.22 * speedRatio, dt * 14);
+        this.hero.bodyGroup.rotation.z = THREE.MathUtils.lerp(this.hero.bodyGroup.rotation.z, THREE.MathUtils.clamp(-diff * 0.35, -0.25, 0.25), dt * 14);
       } else {
-        this.hero.leftLeg.rotation.x *= 0.8;
-        this.hero.rightLeg.rotation.x *= 0.8;
+        this.hero.leftLeg.rotation.x *= 0.78;
+        this.hero.rightLeg.rotation.x *= 0.78;
+        if (this.attackAnimTimer <= 0) {
+          this.hero.leftArm.rotation.x *= 0.8;
+          this.hero.rightArm.rotation.x *= 0.8;
+        }
+        this.hero.bodyGroup.position.y = Math.sin(this.time * 3.2) * 0.04;
+        this.hero.bodyGroup.rotation.x *= 0.82;
+        this.hero.bodyGroup.rotation.z *= 0.82;
       }
     }
     this._clampArena(this.pos);
 
     this.hero.root.position.copy(this.pos);
     this.hero.root.rotation.y = this.facing;
-    this.hero.cloakSlot.rotation.x = 0.2 + Math.sin(this.time * 8) * 0.1;
+    this.hero.cloakSlot.rotation.x = 0.16 + speedRatio * 0.35 + Math.sin(this.time * 10) * 0.08;
+    if (this.hero.ponytail) {
+      this.hero.ponytail.rotation.x = speedRatio * 0.45 + Math.sin(this.time * 9) * 0.1;
+    }
 
-    if (this.attackAnimTimer > 0) {
+    // Natural Hero Eye Blinking
+    if (this.hero.eyes) {
+      this.blinkTimer -= dt;
+      const blinkScale = this.blinkTimer < 0.1 ? 0.15 : 1;
+      for (const eg of this.hero.eyes) eg.scale.y = blinkScale;
+      if (this.blinkTimer <= 0) this.blinkTimer = 2.6 + Math.random() * 2.4;
+    }
+
+    // Weapon-specific Articulated Attack Animations!
+    if (this.attackAnimTimer > 0 && this.dodgeTimer <= 0) {
       this.attackAnimTimer -= dt;
-      const swing = Math.sin(this.attackAnimTimer * 24);
-      this.hero.weaponPivot.rotation.x = -0.95 + swing * 1.75;
-      // Full-body squash-and-stretch + dynamic torso twist!
-      this.hero.bodyGroup.rotation.y = swing * 0.42;
-      this.hero.bodyGroup.scale.set(1 + Math.abs(swing) * 0.08, 1 - Math.abs(swing) * 0.08, 1 + Math.abs(swing) * 0.08);
-    } else if (!this.attackHeld) {
-      this.hero.weaponPivot.rotation.x *= 0.82;
-      this.hero.bodyGroup.rotation.y *= 0.78;
-      this.hero.bodyGroup.scale.lerp(new THREE.Vector3(1, 1, 1), 0.25);
+      const t = Math.max(0, this.attackAnimTimer / 0.26);
+      const swing = Math.sin(t * Math.PI);
+      const w = this.selectedWeapon;
+      if (w === 'katana') {
+        const dir = this.katanaStep === 2 ? -1 : 1;
+        this.hero.torsoGroup.rotation.y = dir * (0.9 - t * 1.9);
+        this.hero.rightArm.rotation.x = -1.1 + swing * 1.8;
+        this.hero.rightArm.rotation.z = dir * -0.8 * swing;
+        this.hero.leftArm.rotation.x = -0.6 * swing;
+      } else if (w === 'gauntlet') {
+        const leftPunch = this.gauntletStep === 2;
+        this.hero.torsoGroup.rotation.y = (leftPunch ? -0.65 : 0.65) * swing;
+        this.hero.rightArm.rotation.x = leftPunch ? 0.2 : -1.5 * swing;
+        this.hero.leftArm.rotation.x = leftPunch ? -1.5 * swing : 0.2;
+      } else if (w === 'bow') {
+        this.hero.torsoGroup.rotation.y = -0.55 * swing;
+        this.hero.rightArm.rotation.x = -1.35 * swing;
+        this.hero.leftArm.rotation.x = -1.2 * swing;
+      } else {
+        this.hero.rightArm.rotation.x = -1.4 + swing * 2.4;
+        this.hero.leftArm.rotation.x = -1.1 + swing * 1.8;
+      }
+      this.hero.bodyGroup.scale.set(1 + swing * 0.1, 1 - swing * 0.1, 1 + swing * 0.1);
+    } else if (this.dodgeTimer <= 0 && !this.hammerLeaping) {
+      this.hero.torsoGroup.rotation.y *= 0.78;
+      this.hero.rightArm.rotation.z *= 0.8;
+      this.hero.bodyGroup.scale.lerp(new THREE.Vector3(1, 1, 1), 0.24);
     }
 
     // Projectiles
@@ -1612,21 +1709,49 @@ export class CrimsonCrestGame {
 
         const toHero = this.pos.clone().sub(e.pos).setY(0);
         const dist = toHero.length();
+        const animSpeed = e.type === 'runner' ? 16 : e.type === 'armored' ? 8 : 11;
+
+        // Flap Tengu wings continuously!
+        if (e.mesh.wings) {
+          for (const w of e.mesh.wings) {
+            w.pivot.rotation.y = w.dir * (0.2 + Math.sin(this.time * 18 + e.phase) * 0.55);
+          }
+        }
+
         if (dist > 0.01) {
           toHero.divideScalar(dist);
-          if (dist > e.radius + 0.72) {
+          if (e.windupTimer > 0) {
+            // Visible attack windup telegraph before striking!
+            e.windupTimer -= dt;
+            e.mesh.head.material.emissive.setHex(0xff3b2f);
+            e.mesh.head.material.emissiveIntensity = 1.2;
+            if (e.mesh.rightArm) e.mesh.rightArm.rotation.x = -1.6;
+            if (e.mesh.bodyGroup) e.mesh.bodyGroup.rotation.x = -0.18;
+            if (e.windupTimer <= 0) {
+              if (e.mesh.rightArm) e.mesh.rightArm.rotation.x = 0.85;
+              if (dist <= e.radius + 1.45) {
+                const nameMap = { soldier: '足軽霊', runner: '烏天狗', armored: '大鎧武者', bomber: '提灯鬼' };
+                this._damagePlayer(e.damage, `${nameMap[e.type]}の攻撃を受けた。`);
+              }
+              e.attackCd = 1.05;
+            }
+          } else if (dist > e.radius + 0.85) {
             e.pos.addScaledVector(toHero, e.speed * dt);
+            const stride = Math.sin(this.time * animSpeed + e.phase);
+            if (e.mesh.leftLeg) e.mesh.leftLeg.rotation.x = stride * 0.65;
+            if (e.mesh.rightLeg) e.mesh.rightLeg.rotation.x = -stride * 0.65;
+            if (e.mesh.leftArm) e.mesh.leftArm.rotation.x = -stride * 0.5;
+            if (e.mesh.rightArm) e.mesh.rightArm.rotation.x = stride * 0.4;
+            if (e.mesh.bodyGroup) e.mesh.bodyGroup.rotation.x = 0.14;
           } else {
             e.attackCd -= dt;
             if (e.attackCd <= 0) {
-              e.attackCd = 0.95;
-              const nameMap = { soldier: '足軽霊', runner: '烏天狗', armored: '大鎧武者', bomber: '提灯鬼' };
-              this._damagePlayer(e.damage, `${nameMap[e.type]}に追いつかれた。`);
+              e.windupTimer = 0.38; // Fair telegraph window so player can dodge or counter!
             }
           }
           e.mesh.root.rotation.y = Math.atan2(toHero.x, toHero.z);
         }
-        e.mesh.root.position.set(e.pos.x, Math.abs(Math.sin(this.time * 9 + e.phase)) * 0.14, e.pos.z);
+        e.mesh.root.position.set(e.pos.x, Math.abs(Math.sin(this.time * animSpeed + e.phase)) * 0.12, e.pos.z);
       }
 
       if (this.waveTimer <= 0) {
@@ -1665,10 +1790,15 @@ export class CrimsonCrestGame {
     if (b.state === 'idle') {
       b.stateTimer -= dt;
       if (dist > 6.5) {
-        b.pos.addScaledVector(toHero.normalize(), 3.6 * dt);
+        b.pos.addScaledVector(toHero.normalize(), 3.8 * dt);
       }
-      b.mesh.root.position.set(b.pos.x, Math.abs(Math.sin(this.time * 4)) * 0.18, b.pos.z);
-      b.mesh.rightArm.rotation.x = Math.sin(this.time * 3.5) * 0.25;
+      b.mesh.root.position.set(b.pos.x, Math.abs(Math.sin(this.time * 4.5)) * 0.22, b.pos.z);
+      if (b.mesh.bodyGroup) {
+        b.mesh.bodyGroup.scale.set(1 + Math.sin(this.time * 3) * 0.03, 1 - Math.sin(this.time * 3) * 0.03, 1);
+        b.mesh.bodyGroup.rotation.x *= 0.85;
+      }
+      b.mesh.rightArm.rotation.x = Math.sin(this.time * 3.5) * 0.3;
+      b.mesh.leftArm.rotation.x = -Math.sin(this.time * 3.5) * 0.25;
       if (b.stateTimer <= 0) {
         this._startBossTelegraph();
       }
@@ -1689,14 +1819,25 @@ export class CrimsonCrestGame {
       const pulse = 1 + Math.sin(this.time * 24) * 0.07;
       this.telegraphVis.ring.scale.setScalar(pulse);
       this.telegraphVis.hazardDisc.rotation.z = this.time * 0.55;
-      b.mesh.rightArm.rotation.x = -1.25 * tg.progress;
+      // Dramatic full-body boss windup pose!
+      b.mesh.rightArm.rotation.x = -1.65 * tg.progress;
+      b.mesh.leftArm.rotation.x = -1.1 * tg.progress;
+      if (b.mesh.bodyGroup) {
+        b.mesh.bodyGroup.rotation.x = -0.18 * tg.progress;
+        b.mesh.bodyGroup.scale.set(1 + tg.progress * 0.08, 1 - tg.progress * 0.06, 1 + tg.progress * 0.08);
+      }
 
       if (tg.timer <= 0) {
         this._resolveTelegraphFail(tg.kind);
       }
     } else if (b.state === 'staggered') {
       b.stateTimer -= dt;
-      b.mesh.root.position.set(b.pos.x + Math.sin(this.time * 45) * 0.12, 0, b.pos.z);
+      b.mesh.root.position.set(b.pos.x + Math.sin(this.time * 48) * 0.14, 0, b.pos.z);
+      if (b.mesh.bodyGroup) {
+        b.mesh.bodyGroup.rotation.x = -0.32;
+      }
+      b.mesh.rightArm.rotation.x = 0.6;
+      b.mesh.leftArm.rotation.x = 0.6;
       if (b.stateTimer <= 0) {
         b.state = 'idle';
         b.stateTimer = 1.1;

@@ -905,7 +905,8 @@ export function buildShrineStage(scene) {
     group.add(deck);
 
     // Backlit Shoji Lattice & Shikkui Shrine Corridor Walls + Tiled Eaves
-    if (i % 2 === 0) {
+    // Keep southern camera sightline (+Z) completely open so foreground roofs never occlude the hero!
+    if (i % 2 === 0 && Math.cos(a) < 0.35) {
       const wr = ARENA_RADIUS + 6.4;
       const wall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 4.6, 0.8), shojiWallMat);
       wall.position.set(Math.sin(a) * wr, 4.1, Math.cos(a) * wr);
@@ -944,8 +945,8 @@ export function buildShrineStage(scene) {
   const treeSpots = [
     { x: -10.5, z: -16.8, s: 1.38 },
     { x: 10.8, z: -16.8, s: 1.42 },
-    { x: -17.5, z: 7.5, s: 1.25 },
-    { x: 17.5, z: 7.5, s: 1.3 },
+    { x: -22.2, z: -2.0, s: 1.25 },
+    { x: 22.2, z: -2.0, s: 1.3 },
   ];
   treeSpots.forEach((t, idx) => {
     const tree = buildSakuraTree(curtainTex, t.s);
