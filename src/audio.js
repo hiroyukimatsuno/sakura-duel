@@ -1,7 +1,11 @@
 class SoundEngine {
   constructor() {
     this.enabled = true;
+    this.bgmEnabled = true;
     this.ctx = null;
+    this.bgmMode = 'title';
+    this._bgmTimer = null;
+    this._bgmStep = 0;
   }
 
   init() {
@@ -14,10 +18,95 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    this._ensureBgmLoop();
   }
 
   setEnabled(val) {
     this.enabled = val;
+    if (!val) this._stopBgmLoop();
+    else this._ensureBgmLoop();
+  }
+
+  setBgmEnabled(val) {
+    this.bgmEnabled = val;
+    if (!val) this._stopBgmLoop();
+    else this._ensureBgmLoop();
+  }
+
+  setBgmMode(mode) {
+    if (this.bgmMode === mode) return;
+    this.bgmMode = mode;
+    this._bgmStep = 0;
+    this._stopBgmLoop();
+    this._ensureBgmLoop();
+  }
+
+  _stopBgmLoop() {
+    if (this._bgmTimer) {
+      clearInterval(this._bgmTimer);
+      this._bgmTimer = null;
+    }
+  }
+
+  _ensureBgmLoop() {
+    if (!this.enabled || !this.bgmEnabled || !this.ctx || this.bgmMode === 'none') return;
+    if (this._bgmTimer) return;
+    const interval = this.bgmMode === 'title' ? 560 : this.bgmMode === 'boss' ? 185 : 215;
+    this._bgmTimer = setInterval(() => this._tickBgm(), interval);
+  }
+
+  _tickBgm() {
+    if (!this.enabled || !this.bgmEnabled || !this.ctx || this.ctx.state !== 'running') return;
+    const step = this._bgmStep++;
+
+    // Japanese Yo / In pentatonic notes (D4..A5)
+    const yo = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99];
+    const inScale = [293.66, 311.13, 392.0, 440.0, 466.16, 587.33, 622.25, 783.99];
+
+    if (this.bgmMode === 'title') {
+      // Serene twilight Koto pluck pattern
+      const pat = [0, 2, 3, 5, 3, 2, 4, 2];
+      const freq = yo[pat[step % pat.length]];
+      if (step % 2 === 0 || step % 7 === 0) {
+        this.playTone({ freq, endFreq: freq * 0.996, duration: 0.48, type: 'triangle', gain: 0.042 });
+      }
+      if (step % 8 === 0) {
+        this.playTone({ freq: yo[0] * 0.5, duration: 0.85, type: 'sine', gain: 0.05 });
+      }
+    } else if (this.bgmMode === 'horde') {
+      // Festival Taiko drums + energetic Shamisen/Koto battle riff
+      const s16 = step % 16;
+      if (s16 === 0 || s16 === 6 || s16 === 8 || s16 === 10) {
+        // Don! (Deep Taiko)
+        this.playTone({ freq: 105, endFreq: 46, duration: 0.16, type: 'sine', gain: 0.085 });
+      }
+      if (s16 === 4 || s16 === 12 || s16 === 14) {
+        // Ka! (Wood rim click)
+        this.playNoise({ duration: 0.045, gain: 0.04, filterFreq: 2400 });
+      }
+      const riff = [0, -1, 2, 3, 5, -1, 3, 2, 0, 2, 3, -1, 4, 3, 2, 0];
+      const n = riff[s16];
+      if (n >= 0) {
+        const f = yo[n];
+        this.playTone({ freq: f, duration: 0.15, type: 'triangle', gain: 0.048 });
+      }
+    } else if (this.bgmMode === 'boss') {
+      // Intense War-Drum Taiko + Dramatic Miyako-bushi melody
+      const s16 = step % 16;
+      if (s16 === 0 || s16 === 3 || s16 === 6 || s16 === 8 || s16 === 11 || s16 === 14) {
+        this.playTone({ freq: s16 === 0 || s16 === 8 ? 92 : 112, endFreq: 40, duration: 0.18, type: 'sine', gain: 0.095 });
+      }
+      if (s16 === 4 || s16 === 12) {
+        this.playNoise({ duration: 0.055, gain: 0.055, filterFreq: 2600 });
+      }
+      const bossMelody = [5, -1, 4, 3, 2, -1, 1, 0, 3, -1, 4, 5, 6, -1, 5, 3];
+      const n = bossMelody[s16];
+      if (n >= 0) {
+        const f = inScale[n];
+        this.playTone({ freq: f, duration: 0.17, type: 'sawtooth', gain: 0.032 });
+        this.playTone({ freq: f * 2, duration: 0.11, type: 'triangle', gain: 0.022 });
+      }
+    }
   }
 
   playTone({ freq = 440, endFreq = null, duration = 0.14, type = 'triangle', gain = 0.18, delay = 0 }) {
@@ -110,6 +199,11 @@ class SoundEngine {
   playDodge() {
     this.playTone({ freq: 340, endFreq: 680, duration: 0.12, type: 'sine', gain: 0.12 });
     this.playNoise({ duration: 0.09, gain: 0.08, filterFreq: 2200 });
+  }
+
+  playPerfectDodge() {
+    this.playTone({ freq: 784, endFreq: 1568, duration: 0.18, type: 'triangle', gain: 0.17 });
+    this.playTone({ freq: 1175, endFreq: 2350, duration: 0.24, type: 'sine', gain: 0.13, delay: 0.04 });
   }
 
   playHit(kill = false) {

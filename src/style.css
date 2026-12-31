@@ -602,11 +602,22 @@ html, body, #app {
 }
 
 .boss-hp-track {
-  height: 8px;
+  position: relative;
+  height: 9px;
   background: rgba(255, 255, 255, 0.14);
   border-radius: 99px;
   overflow: hidden;
   margin-bottom: 8px;
+}
+
+.boss-hp-notch {
+  position: absolute;
+  left: 30%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ffe08a;
+  box-shadow: 0 0 6px #ffd166;
 }
 
 .boss-hp-fill {

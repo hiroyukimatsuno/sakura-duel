@@ -588,11 +588,14 @@ function escapeHtml(str) {
 
 function syncSettingsLabels() {
   const sText = sound.enabled ? 'ON' : 'OFF';
+  const bText = sound.bgmEnabled ? 'ON' : 'OFF';
   const lText = game.liteMode ? 'ON' : 'OFF';
   const cText = game.cameraMode === 'action' ? '背後アクション' : '俯瞰ビュー';
   els.btnSound.textContent = `音 ♪ ${sText}`;
-  $('btn-setting-sound').textContent = `サウンド: ${sText}`;
+  $('btn-setting-sound').textContent = `効果音・全体音: ${sText}`;
   $('btn-pause-sound').textContent = `音 ♪ ${sText}`;
+  $('btn-setting-bgm').textContent = `和風BGM: ${bText}`;
+  $('btn-pause-bgm').textContent = `和風BGM: ${bText}`;
   $('btn-setting-lite').textContent = `軽量表示: ${lText}`;
   $('btn-pause-lite').textContent = `軽量表示: ${lText}`;
   $('btn-setting-cam').textContent = `カメラ視点: ${cText}`;
@@ -668,6 +671,14 @@ const toggleSound = () => {
 els.btnSound.addEventListener('click', toggleSound);
 $('btn-setting-sound').addEventListener('click', toggleSound);
 $('btn-pause-sound').addEventListener('click', toggleSound);
+
+const toggleBgm = () => {
+  sound.setBgmEnabled(!sound.bgmEnabled);
+  sound.playUiClick();
+  syncSettingsLabels();
+};
+$('btn-setting-bgm').addEventListener('click', toggleBgm);
+$('btn-pause-bgm').addEventListener('click', toggleBgm);
 
 const toggleLite = () => {
   sound.playUiClick();
@@ -748,6 +759,10 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
 // Keyboard & Pointer Controls
 window.addEventListener('keydown', (e) => {
   setInputPromptMode(false);
+  if (e.code === 'KeyR' && (game.state === 'gameover' || game.state === 'victory') && document.activeElement?.tagName !== 'INPUT') {
+    $('btn-retry').click();
+    return;
+  }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
     if (document.activeElement?.tagName !== 'INPUT') e.preventDefault();
   }

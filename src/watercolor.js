@@ -6,6 +6,7 @@ let _gradientTex = null;
 let _paperTex = null;
 let _contactShadowTex = null;
 let _brushSlashTex = null;
+let _groundCrackTex = null;
 let _hakamaTex = null;
 let _tigerTex = null;
 const _haoriTexCache = {};
@@ -131,6 +132,50 @@ export function getBrushSlashTexture() {
 
   const tex = new THREE.CanvasTexture(c);
   _brushSlashTex = tex;
+  return tex;
+}
+
+export function getGroundCrackTexture() {
+  if (_groundCrackTex) return _groundCrackTex;
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  const cx = 128;
+  const cy = 128;
+  // Soft sumi-ink crater center
+  const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, 92);
+  g.addColorStop(0, 'rgba(26, 20, 36, 0.55)');
+  g.addColorStop(0.45, 'rgba(26, 20, 36, 0.18)');
+  g.addColorStop(1, 'rgba(26, 20, 36, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 92, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Jagged radial sumi-ink fracture lines
+  ctx.strokeStyle = 'rgba(26, 20, 38, 0.85)';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const baseA = (i / 9) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+    ctx.lineWidth = 2.5 + Math.random() * 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    let r = 0;
+    let a = baseA;
+    for (let step = 0; step < 4; step++) {
+      r += 20 + Math.random() * 14;
+      a += (Math.random() - 0.5) * 0.28;
+      ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  _groundCrackTex = tex;
   return tex;
 }
 

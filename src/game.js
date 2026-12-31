@@ -8,7 +8,7 @@ import {
   buildTelegraphVisuals,
   buildSpiritFoxMesh,
 } from './meshes.js';
-import { getBrushSlashTexture } from './watercolor.js';
+import { getBrushSlashTexture, getGroundCrackTexture } from './watercolor.js';
 import { BOSSES } from './data.js';
 import { sound } from './audio.js';
 
@@ -248,6 +248,8 @@ export class CrimsonCrestGame {
     this.spawnTimer = 0;
     this.elapsedBattle = 0;
     this.goldFinisherUsed = false;
+    this.perfectDodgeBuff = 0;
+    this.stepPuffTimer = 0;
   }
 
   _emitFloatText(worldPos, text, color = '#ffe1a8') {
@@ -292,6 +294,7 @@ export class CrimsonCrestGame {
 
   returnToTitle() {
     this._setupTitlePose();
+    sound.setBgmMode('title');
     this.cb.onStateChange('title');
   }
 
@@ -513,6 +516,19 @@ export class CrimsonCrestGame {
     this._spawnShockwave(this.pos, 2.0, 0x7cd8d6, 0.24);
     this._spawnAfterimage(this.pos, this.facing);
 
+    // Perfect Dodge ("見切り！") check against winding-up yokai!
+    const windingEnemy = this.enemies.find((e) => !e.dead && e.windupTimer > 0 && e.pos.distanceTo(this.pos) < 4.5);
+    if (windingEnemy) {
+      this.perfectDodgeBuff = 3.5;
+      this._addScore(800, 'horde');
+      sound.playPerfectDodge();
+      this.hitstop = 0.045;
+      this._spawnShockwave(this.pos, 3.8, 0xffd166, 0.3);
+      this._emitFloatText(this.pos, '見切り！ 追撃強化 +800', '#ffe08a');
+      this.cb.onScreenFlash?.('gold');
+      this.cb.onRumble?.(0.5, 0.4, 110);
+    }
+
     if (this.boss && this.boss.telegraph) {
       const tg = this.boss.telegraph;
       if (tg.kind === 'gold' && tg.progress >= 0.3) {
@@ -627,6 +643,7 @@ export class CrimsonCrestGame {
     this.cb.onRumble?.(0.55, 0.35, 130);
     this.shake = Math.max(this.shake, 0.36);
     this._spawnShockwave(this.pos, 5.0, 0xff922b);
+    this._spawnGroundCrack(this.pos, 4.4);
     this._spawnShards(this.pos, 0xffb703, 7);
     const hits = this._damageArea(this.pos, 5.0, 48, 5.8, true);
     if (hits >= 2) {
@@ -643,6 +660,7 @@ export class CrimsonCrestGame {
     this.shake = Math.max(this.shake, 0.58);
     this.hitstop = 0.05;
     this._spawnShockwave(this.pos, 7.6, 0xffd166, 0.42);
+    this._spawnGroundCrack(this.pos, 6.8);
     this._spawnShards(this.pos, 0xffd166, 14);
     this._damageArea(this.pos, 7.6, 72, 9.0, true);
     this._addScore(4000, 'horde');
@@ -809,8 +827,13 @@ export class CrimsonCrestGame {
 
   _damageArea(center, radius, baseDamage, knockback, canBreakArmor) {
     let hitCount = 0;
-    const mult = this.armorBreakTimer > 0 ? 2 : 1;
-    const dmg = baseDamage * mult;
+    const armorMult = this.armorBreakTimer > 0 ? 2 : 1;
+    const dodgeMult = this.perfectDodgeBuff > 0 ? 1.8 : 1;
+    const dmg = baseDamage * armorMult * dodgeMult;
+    if (this.perfectDodgeBuff > 0) {
+      this.perfectDodgeBuff = 0;
+      this._spawnShockwave(center, radius * 1.1, 0xffd166, 0.28);
+    }
 
     for (const e of [...this.enemies]) {
       if (!e || e.dead) continue;
@@ -1056,6 +1079,7 @@ export class CrimsonCrestGame {
     mesh.root.position.y = 8.5;
 
     sound.playBossRoar();
+    sound.setBgmMode('boss');
     this.shake = 0.65;
     this.cb.onToast(`${bossDef.name} 降臨！`);
     this.colosseum.cheerBoost = 1;
@@ -1276,6 +1300,33 @@ export class CrimsonCrestGame {
     this.vfxList.push({ type: 'ghost', mesh: ghost, age: 0, duration: 0.26 });
   }
 
+  _spawnGroundCrack(pos, radius = 4.5) {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 2, radius * 2),
+      new THREE.MeshBasicMaterial({
+        map: getGroundCrackTexture(),
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+      })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = Math.random() * Math.PI * 2;
+    mesh.position.set(pos.x, 0.032, pos.z);
+    this.vfxGroup.add(mesh);
+    this.vfxList.push({ type: 'crack', mesh, age: 0, duration: 1.35 });
+  }
+
+  _spawnFootstepPuff(pos) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0xf7e6ea, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    mesh.position.set(pos.x + (Math.random() - 0.5) * 0.4, 0.16, pos.z + (Math.random() - 0.5) * 0.4);
+    this.vfxGroup.add(mesh);
+    this.vfxList.push({ type: 'puff', mesh, age: 0, duration: 0.32 });
+  }
+
   _spawnHitBurst(pos, colorHex) {
     const mesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.58, 0),
@@ -1463,6 +1514,7 @@ export class CrimsonCrestGame {
       if (this.state === 'duel' || this.state === 'practice') {
         this._enterBossPhase(this.activeBossDef);
       } else {
+        sound.setBgmMode('horde');
         this._spawnSquad();
         this._spawnSquad();
       }
@@ -1488,10 +1540,18 @@ export class CrimsonCrestGame {
     if (this.bowRapidWindow > 0) this.bowRapidWindow -= dt;
     if (this.gauntletWindow > 0) this.gauntletWindow -= dt;
     if (this.armorBreakTimer > 0) this.armorBreakTimer -= dt;
+    if (this.perfectDodgeBuff > 0) this.perfectDodgeBuff -= dt;
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.combo = 0;
     }
+
+    // Dynamic Hero Floor Rune Color reflecting combo multiplier / Perfect Dodge aura!
+    const runeCol = this.perfectDodgeBuff > 0
+      ? 0xffe08a
+      : this.combo >= 60 ? 0xff8442 : this.combo >= 30 ? 0xffd166 : this.combo >= 12 ? 0xf7a8be : 0x88e6e4;
+    this.hero.runeRing.material.color.setHex(runeCol);
+    this.hero.runeRing.material.emissive.setHex(runeCol);
 
     // Consume buffered inputs on first ready frame!
     if (this.dodgeBuffer > 0) {
@@ -1573,6 +1633,11 @@ export class CrimsonCrestGame {
 
       // Articulated run stride + opposite arm swing + forward sprint lean + turn bank!
       if (speedRatio > 0.08) {
+        this.stepPuffTimer -= dt;
+        if (this.stepPuffTimer <= 0 && !this.liteMode) {
+          this.stepPuffTimer = 0.16;
+          this._spawnFootstepPuff(this.pos);
+        }
         const stride = Math.sin(this.time * 18) * 0.72 * speedRatio;
         this.hero.leftLeg.rotation.x = stride;
         this.hero.rightLeg.rotation.x = -stride;
@@ -1747,6 +1812,7 @@ export class CrimsonCrestGame {
             e.attackCd -= dt;
             if (e.attackCd <= 0) {
               e.windupTimer = 0.38; // Fair telegraph window so player can dodge or counter!
+              this._spawnShockwave(e.pos, 1.85, 0xff4d4f, 0.34);
             }
           }
           e.mesh.root.rotation.y = Math.atan2(toHero.x, toHero.z);
@@ -1777,6 +1843,7 @@ export class CrimsonCrestGame {
         sound.playHammerSlam(true);
         this.shake = 0.72;
         this._spawnShockwave(b.pos, 8.5, 0xf7a8be, 0.48);
+        this._spawnGroundCrack(b.pos, 7.2);
         this._spawnShards(b.pos, 0xffd166, 14);
       }
       return;
@@ -1875,6 +1942,12 @@ export class CrimsonCrestGame {
       } else if (v.type === 'ghost') {
         v.mesh.material.opacity = (1 - t) * 0.55;
         v.mesh.scale.setScalar(1 + t * 0.25);
+      } else if (v.type === 'crack') {
+        v.mesh.material.opacity = Math.max(0, (1 - t) * 0.88);
+      } else if (v.type === 'puff') {
+        v.mesh.position.y += dt * 0.75;
+        v.mesh.scale.setScalar(1 + t * 1.4);
+        v.mesh.material.opacity = (1 - t) * 0.55;
       } else if (v.type === 'line') {
         v.mesh.material.opacity = 1 - t;
       }
