@@ -157,6 +157,13 @@ html, body, #app {
   cursor: default;
 }
 
+.gp-focus {
+  outline: 2.5px solid #ffd98a !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 18px rgba(255, 217, 138, 0.55) !important;
+  border-color: #ffd98a !important;
+}
+
 .world-float-layer {
   position: fixed;
   inset: 0;

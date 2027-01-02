@@ -146,15 +146,46 @@ let blessingFocusIdx = 0;
 let blessingOpenedAt = 0;
 
 let isGamepadInput = false;
+let modalFocusIdx = 0;
+
+function getActiveModalNode() {
+  if (els.modalBackdrop.classList.contains('hidden')) return null;
+  for (const node of Object.values(els.modals)) {
+    if (node && !node.classList.contains('hidden')) return node;
+  }
+  return null;
+}
+
+function getModalButtons(modalNode) {
+  if (!modalNode) return [];
+  return [...modalNode.querySelectorAll('button:not([disabled]):not(.modal-close):not(.locked)')].filter(
+    (b) => b.offsetParent !== null
+  );
+}
+
+function updateModalGamepadFocus(reset = false) {
+  document.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus'));
+  if (!isGamepadInput || game.choosingBlessing) return;
+  const modal = getActiveModalNode();
+  const btns = getModalButtons(modal);
+  if (btns.length === 0) return;
+  if (reset || modalFocusIdx >= btns.length) modalFocusIdx = 0;
+  if (modalFocusIdx < 0) modalFocusIdx = btns.length - 1;
+  const target = btns[modalFocusIdx];
+  target.classList.add('gp-focus');
+  target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 
 function setInputPromptMode(isGamepad) {
   isGamepadInput = isGamepad;
   const moveKey = $('keycap-move-key');
   const atkKey = $('keycap-attack-key');
   const dodgeKey = $('keycap-dodge-key');
+  const feverKey = $('keycap-fever-key');
   if (moveKey) moveKey.textContent = isGamepad ? 'Lスティック' : 'WASD / 矢印';
   if (atkKey) atkKey.textContent = isGamepad ? 'A / ×' : 'SPACE';
   if (dodgeKey) dodgeKey.textContent = isGamepad ? 'B / ○' : 'SHIFT';
+  if (feverKey) feverKey.textContent = isGamepad ? 'Y / △' : 'E / Q';
   const tcMove = $('tc-move');
   const tcAtk = $('tc-attack');
   const tcDodge = $('tc-dodge');
@@ -163,6 +194,9 @@ function setInputPromptMode(isGamepad) {
   if (tcAtk) tcAtk.textContent = isGamepad ? 'A / ×' : 'SPACE / クリック';
   if (tcDodge) tcDodge.textContent = isGamepad ? 'B / ○' : 'SHIFT';
   if (tcFever) tcFever.textContent = isGamepad ? 'Y / △' : 'E / △';
+  if (!isGamepad) {
+    document.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus'));
+  }
 }
 
 // Render genuine 3D lit weapon thumbnails once at startup
@@ -183,6 +217,7 @@ function openModal(name) {
   if (name === 'equip') game.setShowcaseFocus('equip');
   else if (name === 'fox') game.setShowcaseFocus('fox');
   else if (name === 'duel') game.setShowcaseFocus('duel');
+  updateModalGamepadFocus(true);
 }
 
 function closeModals() {
@@ -1024,13 +1059,16 @@ syncSettingsLabels();
 
 // Initialize Gamepad Controller Support
 gamepadMgr = new GamepadManager({
-  onConnectionChange(connected) {
+  onConnectionChange(connected, id) {
     const pill = $('gamepad-pill');
-    if (pill) pill.classList.toggle('hidden', !connected);
+    if (pill) {
+      pill.classList.toggle('hidden', !connected);
+      if (connected) pill.title = id || 'コントローラー接続中';
+    }
     setInputPromptMode(connected);
     if (connected) {
       sound.playUiClick();
-      addToast('🎮 コントローラー接続');
+      addToast('🎮 コントローラー接続！ A/×で出陣・L1/R1で武器切替');
     }
   },
   onMove(x, y) {
@@ -1056,21 +1094,35 @@ gamepadMgr = new GamepadManager({
     setInputPromptMode(true);
     game.triggerFever();
   },
-  onMenuNav(dir) {
+  onMenuNav(dx, dy) {
     setInputPromptMode(true);
     if (game.choosingBlessing && activeBlessingChoices.length > 0) {
-      blessingFocusIdx = (blessingFocusIdx + dir + activeBlessingChoices.length) % activeBlessingChoices.length;
-      sound.playUiClick();
-      renderBlessingsModal();
+      const step = dx !== 0 ? dx : dy;
+      if (step !== 0) {
+        blessingFocusIdx = (blessingFocusIdx + step + activeBlessingChoices.length) % activeBlessingChoices.length;
+        sound.playUiClick();
+        renderBlessingsModal();
+      }
       return;
     }
-    if (game.state === 'title' && els.modalBackdrop.classList.contains('hidden')) {
+    const modal = getActiveModalNode();
+    if (modal) {
+      const btns = getModalButtons(modal);
+      if (btns.length > 0) {
+        const step = dy !== 0 ? dy : dx;
+        modalFocusIdx = (modalFocusIdx + step + btns.length) % btns.length;
+        sound.playUiClick();
+        updateModalGamepadFocus(false);
+      }
+      return;
+    }
+    if (game.state === 'title' && dx !== 0) {
       const idx = WEAPON_ORDER.indexOf(save.selectedWeapon);
-      const next = WEAPON_ORDER[(idx + dir + WEAPON_ORDER.length) % WEAPON_ORDER.length];
+      const next = WEAPON_ORDER[(idx + dx + WEAPON_ORDER.length) % WEAPON_ORDER.length];
       sound.playUiClick();
       save.selectedWeapon = next;
       persistSave();
-      game.setWeapon(next);
+      game.setWeapon(next, save.forgedWeapons.includes(next));
       renderWeapons();
     }
   },
@@ -1080,11 +1132,32 @@ gamepadMgr = new GamepadManager({
       game.triggerTestStrike();
     }
   },
+  onMenuSecondary() {
+    setInputPromptMode(true);
+    if (game.state === 'title' && els.modalBackdrop.classList.contains('hidden')) {
+      $('btn-duel-mode').click();
+    }
+  },
+  onMenuSelect() {
+    setInputPromptMode(true);
+    if (game.state === 'title' && els.modalBackdrop.classList.contains('hidden')) {
+      $('btn-fox-shrine').click();
+    }
+  },
   onMenuConfirm() {
     setInputPromptMode(true);
     if (game.choosingBlessing && activeBlessingChoices.length > 0) {
       chooseBlessing(blessingFocusIdx);
       return;
+    }
+    const modal = getActiveModalNode();
+    if (modal) {
+      const btns = getModalButtons(modal);
+      if (btns.length > 0) {
+        const target = btns[Math.max(0, Math.min(modalFocusIdx, btns.length - 1))];
+        target.click();
+        return;
+      }
     }
     if (game.paused) {
       game.togglePause(false);

@@ -1,45 +1,79 @@
 /**
- * Standard HTML5 Gamepad API manager (Xbox, PlayStation DualSense/DualShock, Switch Pro, etc.)
- * Supports analog movement + D-pad, tap & hold attack, dodge, menu navigation, and haptic rumble.
+ * Universal HTML5 Gamepad API manager (Xbox, DualSense/DualShock, Switch Pro, 8BitDo, Generic HID).
+ * - Auto-selects whichever connected controller is actively receiving input (prevents virtual HID lockout)
+ * - Supports standard buttons[12..15] AND macOS/HID HAT-switch axes[9] D-pad
+ * - Full 2D menu navigation (up/down/left/right) + combat analog/D-pad, hold attack, dodge, fever & rumble
  */
 export class GamepadManager {
   constructor(callbacks) {
     this.cb = callbacks;
     this.connected = false;
     this.activeIndex = null;
+    this.activeId = '';
     this.prevButtons = [];
-    this.prevStickNav = 0;
+    this.prevNavX = 0;
+    this.prevNavY = 0;
+    this.navHoldTimer = 0;
     this.attackHeld = false;
     this.deadzone = 0.16;
 
     window.addEventListener('gamepadconnected', (e) => {
       this.activeIndex = e.gamepad.index;
+      this.activeId = e.gamepad.id || '';
       this.connected = true;
-      this.cb.onConnectionChange?.(true, e.gamepad.id);
+      this.cb.onConnectionChange?.(true, this.activeId);
     });
 
     window.addEventListener('gamepaddisconnected', (e) => {
       if (this.activeIndex === e.gamepad.index) {
         this.activeIndex = null;
+        this.activeId = '';
         this.connected = false;
         this.attackHeld = false;
+        this.prevButtons = [];
         this.cb.onMove?.(0, 0);
         this.cb.onConnectionChange?.(false, '');
       }
     });
   }
 
+  _hasActivity(pad) {
+    if (!pad || !pad.connected) return false;
+    for (let i = 0; i < pad.buttons.length; i++) {
+      const b = pad.buttons[i];
+      if (b && (b.pressed || b.value > 0.45)) return true;
+    }
+    if (pad.axes.length >= 2) {
+      if (Math.abs(pad.axes[0] || 0) > 0.35 || Math.abs(pad.axes[1] || 0) > 0.35) return true;
+    }
+    return false;
+  }
+
   _getPad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    if (this.activeIndex !== null && pads[this.activeIndex]) {
+    // Prefer whichever connected controller is actively sending input (solves multi-HID / virtual pad lockouts!)
+    for (const p of pads) {
+      if (p && p.connected && this._hasActivity(p)) {
+        if (this.activeIndex !== p.index || !this.connected) {
+          this.activeIndex = p.index;
+          this.activeId = p.id || '';
+          this.connected = true;
+          this.prevButtons = [];
+          this.cb.onConnectionChange?.(true, this.activeId);
+        }
+        return p;
+      }
+    }
+    if (this.activeIndex !== null && pads[this.activeIndex] && pads[this.activeIndex].connected) {
       return pads[this.activeIndex];
     }
     for (const p of pads) {
       if (p && p.connected) {
         this.activeIndex = p.index;
+        this.activeId = p.id || '';
         if (!this.connected) {
           this.connected = true;
-          this.cb.onConnectionChange?.(true, p.id);
+          this.cb.onConnectionChange?.(true, this.activeId);
         }
         return p;
       }
@@ -54,6 +88,28 @@ export class GamepadManager {
 
   _justPressed(pad, idx) {
     return this._pressed(pad, idx) && !this.prevButtons[idx];
+  }
+
+  _getDpad(pad) {
+    let dx = 0;
+    let dy = 0;
+    if (this._pressed(pad, 14)) dx = -1;
+    if (this._pressed(pad, 15)) dx = 1;
+    if (this._pressed(pad, 12)) dy = -1;
+    if (this._pressed(pad, 13)) dy = 1;
+
+    // Fallback for non-standard macOS / Switch Pro / 8BitDo HAT-switch on axes[9]
+    if (dx === 0 && dy === 0 && pad.mapping !== 'standard' && pad.axes.length > 9) {
+      const hat = pad.axes[9];
+      if (hat !== undefined && hat >= -1.05 && hat <= 1.05) {
+        // Standard HID HAT values: Up=-1, UpRight=-0.71, Right=-0.43, DownRight=-0.14, Down=0.14, DownLeft=0.43, Left=0.71, UpLeft=1.0, Neutral>1.2
+        if (hat < -0.85 || hat > 0.85) dy = -1;
+        else if (hat > -0.25 && hat < 0.55) dy = 1;
+        if (hat > -0.8 && hat < -0.05) dx = 1;
+        else if (hat > 0.3 && hat < 1.05) dx = -1;
+      }
+    }
+    return { dx, dy };
   }
 
   rumble(strong = 0.5, weak = 0.3, duration = 120) {
@@ -74,7 +130,7 @@ export class GamepadManager {
     const pad = this._getPad();
     if (!pad) return;
 
-    // Movement: Left stick + D-pad
+    // Analog stick + D-pad movement
     let mx = pad.axes[0] || 0;
     let my = pad.axes[1] || 0;
     const mag = Math.hypot(mx, my);
@@ -87,10 +143,9 @@ export class GamepadManager {
       my = (my / mag) * scaled;
     }
 
-    if (this._pressed(pad, 14)) mx = -1; // D-pad Left
-    if (this._pressed(pad, 15)) mx = 1;  // D-pad Right
-    if (this._pressed(pad, 12)) my = -1; // D-pad Up
-    if (this._pressed(pad, 13)) my = 1;  // D-pad Down
+    const dpad = this._getDpad(pad);
+    if (dpad.dx !== 0) mx = dpad.dx;
+    if (dpad.dy !== 0) my = dpad.dy;
 
     const isPlaying = context.isPlayable && !context.paused;
 
@@ -132,32 +187,50 @@ export class GamepadManager {
         this.cb.onAttackUp?.();
       }
 
-      // Title / Menu navigation
-      const stickDir = mx < -0.55 ? -1 : mx > 0.55 ? 1 : 0;
-      const navLeft = this._justPressed(pad, 14) || this._justPressed(pad, 4) || (stickDir === -1 && this.prevStickNav !== -1);
-      const navRight = this._justPressed(pad, 15) || this._justPressed(pad, 5) || (stickDir === 1 && this.prevStickNav !== 1);
-      this.prevStickNav = stickDir;
+      // 2D Menu Navigation (Left/Right + Up/Down)
+      const navX = dpad.dx !== 0 ? dpad.dx : mx < -0.55 ? -1 : mx > 0.55 ? 1 : 0;
+      const navY = dpad.dy !== 0 ? dpad.dy : my < -0.55 ? -1 : my > 0.55 ? 1 : 0;
 
-      if (navLeft) this.cb.onMenuNav?.(-1);
-      if (navRight) this.cb.onMenuNav?.(1);
+      const trigLeft = this._justPressed(pad, 4) || (navX === -1 && this.prevNavX !== -1);
+      const trigRight = this._justPressed(pad, 5) || (navX === 1 && this.prevNavX !== 1);
+      const trigUp = navY === -1 && this.prevNavY !== -1;
+      const trigDown = navY === 1 && this.prevNavY !== 1;
 
-      if (this._justPressed(pad, 2) || this._justPressed(pad, 3)) {
+      this.prevNavX = navX;
+      this.prevNavY = navY;
+
+      if (trigLeft) this.cb.onMenuNav?.(-1, 0);
+      if (trigRight) this.cb.onMenuNav?.(1, 0);
+      if (trigUp) this.cb.onMenuNav?.(0, -1);
+      if (trigDown) this.cb.onMenuNav?.(0, 1);
+
+      // X / Square (2): Test Strike on title
+      if (this._justPressed(pad, 2)) {
         this.cb.onMenuTest?.();
       }
+      // Y / Triangle (3): Duel shortcut on title
+      if (this._justPressed(pad, 3)) {
+        this.cb.onMenuSecondary?.();
+      }
+      // Select / Share / Minus (8): Practice shortcut on title
+      if (this._justPressed(pad, 8)) {
+        this.cb.onMenuSelect?.();
+      }
+      // A / Cross (0): Confirm
       if (this._justPressed(pad, 0)) {
         this.cb.onMenuConfirm?.();
       }
+      // B / Circle (1): Cancel / Back
       if (this._justPressed(pad, 1)) {
         this.cb.onMenuCancel?.();
       }
     }
 
-    // Start / Options (9): Pause / Resume / Start
+    // Start / Options / Plus (9): Start / Pause / Resume
     if (this._justPressed(pad, 9)) {
       this.cb.onStartButton?.();
     }
 
-    // Snapshot button states for next frame edge detection
     this.prevButtons = pad.buttons.map((b) => !!(b && (b.pressed || b.value > 0.45)));
   }
 }
